@@ -1,0 +1,222 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('ratelDesktop', {
+  isDesktop: true,
+  checkOllama: (host) => ipcRenderer.invoke('ollama:check', host),
+  warmupModel: (host, model) => ipcRenderer.invoke('ollama:warmup', { host, model }),
+  unloadModels: (host) => ipcRenderer.invoke('ollama:unload', host),
+  deleteModel: (host, model) => ipcRenderer.invoke('ollama:delete-model', { host, model }),
+  startOllama: () => ipcRenderer.invoke('ollama:start'),
+  getLaunchTools: () => ipcRenderer.invoke('ollama:tools'),
+  pickFolder: (currentPath) => ipcRenderer.invoke('dialog:pick-folder', currentPath),
+  pickAgentFolder: (currentPath) => ipcRenderer.invoke('files:pick-folder', currentPath),
+  pickFiles: () => ipcRenderer.invoke('dialog:pick-files'),
+  exportChat: (payload) => ipcRenderer.invoke('dialog:export-chat', payload),
+  setWindowTheme: (theme) => ipcRenderer.send('window:set-theme', theme),
+  setWindowMode: (advanced) => ipcRenderer.send('window:set-mode', advanced),
+  studioLoad: () => ipcRenderer.invoke('studio:load'),
+  studioCreate: (config) => ipcRenderer.invoke('studio:create', config),
+  studioSelect: (id) => ipcRenderer.invoke('studio:select', id),
+  studioResume: () => ipcRenderer.invoke('studio:resume'),
+  studioPause: () => ipcRenderer.invoke('studio:pause'),
+  studioDeepen: (instruction) => ipcRenderer.invoke('studio:deepen', instruction),
+  studioBrowser: () => ipcRenderer.invoke('studio:browser'),
+  studioChat: (message) => ipcRenderer.invoke('studio:chat', message),
+  studioMark: (id, status) => ipcRenderer.invoke('studio:mark', { id, status }),
+  studioLedger: (payload) => ipcRenderer.invoke('studio:ledger', payload),
+  studioExport: () => ipcRenderer.invoke('studio:export'),
+  onStudioChanged: (callback) => {
+    const listener = (_event, state) => callback(state);
+    ipcRenderer.on('studio:changed', listener);
+    return () => ipcRenderer.removeListener('studio:changed', listener);
+  },
+  launchTool: (payload) => ipcRenderer.invoke('ollama:launch', payload),
+  openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
+  loadState: () => ipcRenderer.invoke('storage:load'),
+  saveState: (data) => ipcRenderer.invoke('storage:save', data),
+  listMemories: (payload) => ipcRenderer.invoke('memory:list', payload),
+  memoryContext: (payload) => ipcRenderer.invoke('memory:context', payload),
+  deleteMemory: (id) => ipcRenderer.invoke('memory:delete', id),
+  clearMemories: () => ipcRenderer.invoke('memory:clear'),
+  setMemoryEnabled: (enabled) => ipcRenderer.invoke('memory:enabled', enabled),
+  connectObsidian: (currentPath) => ipcRenderer.invoke('memory:obsidian-connect', currentPath),
+  disconnectObsidian: () => ipcRenderer.invoke('memory:obsidian-disconnect'),
+  syncObsidian: () => ipcRenderer.invoke('memory:obsidian-sync'),
+  onMemoriesChanged: (callback) => {
+    const listener = (_event, data) => callback(data);
+    ipcRenderer.on('memory:changed', listener);
+    return () => ipcRenderer.removeListener('memory:changed', listener);
+  },
+
+  checkForge: (payload) => ipcRenderer.invoke('forge:check', payload),
+  startForge: (payload) => ipcRenderer.invoke('forge:start', payload),
+  saveGeneratedImage: (payload) => ipcRenderer.invoke('forge:save-image', payload),
+
+  checkProviders: () => ipcRenderer.invoke('providers:check'),
+  providerAction: (payload) => ipcRenderer.invoke('providers:action', payload),
+
+  streamProviderChat: (payload, callbacks) => {
+    const requestId = payload.requestId;
+    const prefix = payload.providerId === 'files' ? 'files' : 'providers';
+
+    const onChunk = (_event, data) => {
+      if (data && data.requestId === requestId && callbacks.onChunk) {
+        callbacks.onChunk(data.content || '', data.thinking || '', data.meta || null);
+      }
+    };
+
+    const onDone = (_event, data) => {
+      if (data && data.requestId === requestId) {
+        cleanup();
+        if (callbacks.onDone) callbacks.onDone(data);
+      }
+    };
+
+    const onError = (_event, data) => {
+      if (data && data.requestId === requestId) {
+        cleanup();
+        if (callbacks.onError) callbacks.onError(data);
+      }
+    };
+
+    function cleanup() {
+      ipcRenderer.removeListener('providers:chat-chunk', onChunk);
+      ipcRenderer.removeListener('providers:chat-done', onDone);
+      ipcRenderer.removeListener('providers:chat-error', onError);
+    }
+
+    ipcRenderer.on('providers:chat-chunk', onChunk);
+    ipcRenderer.on('providers:chat-done', onDone);
+    ipcRenderer.on('providers:chat-error', onError);
+
+    ipcRenderer.send(`${prefix}:chat-stream`, payload);
+
+    return () => {
+      cleanup();
+      ipcRenderer.send(`${prefix}:chat-abort`, requestId);
+    };
+  },
+
+  generateImage: (payload, callbacks) => {
+    const requestId = payload.requestId;
+
+    const onStatus = (_event, data) => {
+      if (data && data.requestId === requestId && callbacks.onStatus) {
+        callbacks.onStatus(data);
+      }
+    };
+
+    const onDone = (_event, data) => {
+      if (data && data.requestId === requestId) {
+        cleanup();
+        if (callbacks.onDone) callbacks.onDone(data);
+      }
+    };
+
+    const onError = (_event, data) => {
+      if (data && data.requestId === requestId) {
+        cleanup();
+        if (callbacks.onError) callbacks.onError(data);
+      }
+    };
+
+    function cleanup() {
+      ipcRenderer.removeListener('forge:status', onStatus);
+      ipcRenderer.removeListener('forge:done', onDone);
+      ipcRenderer.removeListener('forge:error', onError);
+    }
+
+    ipcRenderer.on('forge:status', onStatus);
+    ipcRenderer.on('forge:done', onDone);
+    ipcRenderer.on('forge:error', onError);
+
+    ipcRenderer.send('forge:txt2img', payload);
+
+    return () => {
+      cleanup();
+      ipcRenderer.send('forge:abort', requestId);
+    };
+  },
+
+  pullModel: (payload, callbacks) => {
+    const pullId = payload.pullId;
+
+    const onProgress = (_event, data) => {
+      if (data && data.pullId === pullId && callbacks.onProgress) {
+        callbacks.onProgress(data);
+      }
+    };
+
+    const onDone = (_event, data) => {
+      if (data && data.pullId === pullId) {
+        cleanup();
+        if (callbacks.onDone) callbacks.onDone(data);
+      }
+    };
+
+    const onError = (_event, data) => {
+      if (data && data.pullId === pullId) {
+        cleanup();
+        if (callbacks.onError) callbacks.onError(data);
+      }
+    };
+
+    function cleanup() {
+      ipcRenderer.removeListener('ollama:pull-progress', onProgress);
+      ipcRenderer.removeListener('ollama:pull-done', onDone);
+      ipcRenderer.removeListener('ollama:pull-error', onError);
+    }
+
+    ipcRenderer.on('ollama:pull-progress', onProgress);
+    ipcRenderer.on('ollama:pull-done', onDone);
+    ipcRenderer.on('ollama:pull-error', onError);
+
+    ipcRenderer.send('ollama:pull-stream', payload);
+
+    return () => {
+      cleanup();
+      ipcRenderer.send('ollama:pull-abort', pullId);
+    };
+  },
+
+  streamChat: (payload, callbacks) => {
+    const requestId = payload.requestId;
+
+    const onChunk = (_event, data) => {
+      if (data && data.requestId === requestId && callbacks.onChunk) {
+        callbacks.onChunk(data.content || '', data.thinking || '');
+      }
+    };
+
+    const onDone = (_event, data) => {
+      if (data && data.requestId === requestId) {
+        cleanup();
+        if (callbacks.onDone) callbacks.onDone(data);
+      }
+    };
+
+    const onError = (_event, data) => {
+      if (data && data.requestId === requestId) {
+        cleanup();
+        if (callbacks.onError) callbacks.onError(data);
+      }
+    };
+
+    function cleanup() {
+      ipcRenderer.removeListener('ollama:chat-chunk', onChunk);
+      ipcRenderer.removeListener('ollama:chat-done', onDone);
+      ipcRenderer.removeListener('ollama:chat-error', onError);
+    }
+
+    ipcRenderer.on('ollama:chat-chunk', onChunk);
+    ipcRenderer.on('ollama:chat-done', onDone);
+    ipcRenderer.on('ollama:chat-error', onError);
+
+    ipcRenderer.send('ollama:chat-stream', payload);
+
+    return () => {
+      cleanup();
+      ipcRenderer.send('ollama:chat-abort', requestId);
+    };
+  }
+});

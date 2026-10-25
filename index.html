@@ -1,0 +1,306 @@
+ <!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Ratel</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500&family=Newsreader:wght@400;500&display=swap">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="agent-studio.css">
+</head>
+<body>
+  <div class="app" id="app">
+    <aside>
+      <div class="brand"><span id="lg"></span>Ratel</div>
+      <button class="new" data-act="new">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#14110F" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 2v12M2 8h12"/></svg>
+        Nova conversa
+      </button>
+      <input id="q" class="sr" type="search" placeholder="Buscar conversas" aria-label="Buscar conversas">
+      <button class="ghost memory-nav" type="button" data-memory="open">Memórias</button>
+      <button class="mode-switch" id="mode-switch" type="button" data-act="advancedmode" aria-pressed="false" title="Ativar visual preto e vermelho e ferramentas avançadas">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 2 4 14h7l-.5 8L20 10h-7z"/></svg>
+        <span><strong>Modo Dark</strong><small id="mode-description">Ativar ferramentas avançadas</small></span>
+        <span class="mode-track" aria-hidden="true"></span>
+      </button>
+      <button class="studio-nav" id="studio-nav" data-studio="open" data-advanced-only hidden type="button"><span aria-hidden="true">◈</span><span>Central do Agente<small>Missões, oportunidades e atividade</small></span><span class="studio-nav-dot" id="studio-nav-dot" aria-hidden="true"></span></button>
+      <div class="list" id="list"></div>
+      <button class="st" id="st-btn" data-act="status" type="button" aria-label="Ver status do Ollama">
+        <span class="sd wait" id="sd"></span>
+        <div class="st-info">
+          <span id="st-title">Ollama</span>
+          <small id="st-sub">Verificando conexão…</small>
+        </div>
+      </button>
+    </aside>
+
+    <main class="main hero" id="main">
+      <header class="top">
+        <button class="ib" data-act="side" aria-label="Alternar barra lateral" title="Alternar barra lateral (Ctrl+B)">
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="2" y="3" width="14" height="12" rx="3"/><path d="M7 3v12"/></svg>
+        </button>
+        <div class="ttl" id="ttl" title="Duplo clique para renomear conversa">Ratel</div>
+        <select class="proj-sel" id="proj-sel" aria-label="Projeto da conversa" title="Mover conversa de projeto"></select>
+        <button class="ib" id="btn-export" data-act="export" aria-label="Exportar conversa" title="Exportar conversa (.md ou .txt)">
+          <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3v8.5M5.5 8.5L9 12l3.5-3.5M3.5 14.5h11"/></svg>
+        </button>
+        <button class="ib" data-standard-only data-act="theme" aria-label="Alternar tema claro e escuro" title="Alternar tema claro e escuro">
+          <svg class="sun" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="3.5"/><path d="M9 1.5v2M9 14.5v2M1.5 9h2M14.5 9h2M3.7 3.7l1.4 1.4M12.9 12.9l1.4 1.4M3.7 14.3l1.4-1.4M12.9 5.1l1.4-1.4"/></svg>
+          <svg class="moon" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M15 10.5A6.5 6.5 0 1 1 7.5 3 5.2 5.2 0 0 0 15 10.5z"/></svg>
+        </button>
+        <button class="ghost" id="agent-folder-btn" data-advanced-only hidden data-act="agentfolder" title="Escolher a pasta que o agente pode ler e organizar">Pasta do agente</button>
+        <button class="ghost" data-advanced-only hidden data-act="launch">Lançar ferramenta</button>
+      </header>
+
+      <div class="stage">
+        <div class="hh">
+          <span id="hl"></span>
+          <h1>Por onde começamos?</h1>
+          <p id="sub"></p>
+        </div>
+        <div class="thread" id="thread">
+          <div class="col" id="col"></div>
+        </div>
+        <div class="cw">
+          <div class="comp">
+            <div class="slash-menu" id="slash-menu" hidden></div>
+            <div class="att-list" id="att-list" hidden></div>
+            <textarea id="in" rows="1" placeholder="Pergunte qualquer coisa ao Ratel (ou digite / para atalhos)" aria-label="Mensagem"></textarea>
+            <div class="row">
+              <button class="ib" data-act="attach" aria-label="Anexar arquivo ou imagem" title="Anexar arquivo ou imagem (ou cole um print com Ctrl+V)">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 2v12M2 8h12"/></svg>
+              </button>
+              <div class="rt">
+                <button class="think-btn" id="tok-btn" data-act="tokinfo" type="button" title="Tokens disponíveis na janela de contexto do modelo atual">
+                  <span id="tok-lbl">256K tok livres</span>
+                </button>
+                <button class="think-btn" id="img-btn" data-act="toggleimg" type="button" title="Alternar modo Gerar Imagem com Stable Diffusion (Forge)">
+                  <span class="d l" id="img-dot"></span>
+                  <span>Imagem</span>
+                </button>
+                <label class="think-btn" id="enhance-image-control" hidden title="Usar o Qwen local para detalhar o pedido antes de gerar; pode levar mais tempo"><input id="enhance-image-prompt" type="checkbox" checked> Detalhar prompt</label>
+                <button class="think-btn" id="temp-btn" data-act="cycletemp" type="button" title="Estilo de resposta (clique para alternar entre Preciso, Equilibrado e Criativo)">
+                  <span id="temp-lbl">Equilibrado</span>
+                </button>
+                <button class="think-btn" id="cmp-btn" data-act="togglecmp" type="button" title="Comparar respostas de duas IAs lado a lado">
+                  <span class="d l" id="cmp-dot"></span>
+                  <span>2 IAs</span>
+                </button>
+                <button class="think-btn" id="think-btn" data-act="togglethink" type="button" title="Ativar raciocínio passo a passo (leva mais tempo)">
+                  <span class="d l" id="think-dot"></span>
+                  <span>Pensar</span>
+                </button>
+                <div class="pw" id="pw-a">
+                  <button class="pill" data-act="menu" aria-haspopup="true">
+                    <span class="d" id="md"></span>
+                    <span id="mname"></span>
+                    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 4l4 4 4-4"/></svg>
+                  </button>
+                  <div class="menu" id="menu" hidden></div>
+                </div>
+                <div class="pw" id="pw-submodel" hidden>
+                  <button class="pill" data-act="menusub" aria-haspopup="true" title="Mudar o modelo interno deste aplicativo">
+                    <span id="submname"></span>
+                    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 4l4 4 4-4"/></svg>
+                  </button>
+                  <div class="menu" id="menu-submodel" hidden></div>
+                </div>
+                <span class="vs-tag" id="vs-tag" hidden>vs</span>
+                <div class="pw" id="pw-b" hidden>
+                  <button class="pill" data-act="menub" aria-haspopup="true">
+                    <span class="d" id="md-b"></span>
+                    <span id="mname-b"></span>
+                    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 4l4 4 4-4"/></svg>
+                  </button>
+                  <div class="menu" id="menu-b" hidden></div>
+                </div>
+                <button class="send" id="send" data-act="sendb" aria-label="Enviar" disabled>
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#14110F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="chips" id="chips">
+          <button class="chip" data-act="startimg">Gerar uma imagem</button>
+          <button class="chip" data-advanced-only hidden data-act="launch">Lançar Claude Code</button>
+          <button class="chip" data-act="startcmp">Comparar duas IAs</button>
+          <button class="chip" data-act="chip" data-v="Resuma este texto em poucos pontos: ">Resumir um texto</button>
+          <button class="chip" data-act="newproj">Novo projeto</button>
+        </div>
+      </div>
+    </main>
+
+    <main class="agent-studio" id="agent-studio" hidden aria-label="Central do Agente">
+      <header class="as-top">
+        <button class="ib" type="button" data-act="side" title="Alternar barra lateral" aria-label="Alternar barra lateral">☰</button>
+        <div><span class="as-eyebrow">RATEL / MODO DARK</span><h1>Central do Agente <span class="as-beta">LOCAL</span></h1></div>
+        <button class="ghost as-top-control" id="as-top-control" type="button" data-studio="pause" disabled>Pausar</button>
+        <button class="ghost" type="button" data-studio="close">Voltar ao chat</button>
+      </header>
+      <div class="as-layout">
+        <section class="as-workspace" aria-label="Missão e resultados">
+          <div class="as-overview"><div><span class="as-eyebrow">SEU AGENTE, EM CAMPO</span><h2>Ideias viram próximos passos.</h2><p>Pesquise oportunidades, avalie caminhos e prepare seu próximo projeto.</p></div><span class="as-status" id="as-status">Aguardando missão</span></div>
+          <section class="as-scene" id="as-scene" data-activity="idle" aria-label="Animação do agente: aguardando missão">
+            <div class="as-scene-top"><span><i></i> RATEL / ESTAÇÃO 01</span><span id="as-live-label">EM ESPERA</span></div>
+            <div class="as-room" aria-hidden="true">
+              <div class="as-grid"></div><div class="as-orbit as-orbit-one"></div><div class="as-orbit as-orbit-two"></div>
+              <div class="as-floating as-floating-one">PESQUISAR<span>fontes públicas</span></div><div class="as-floating as-floating-two">ORGANIZAR<span>próximos passos</span></div>
+              <svg class="as-desk" viewBox="0 0 680 330" fill="none">
+                <ellipse cx="340" cy="291" rx="213" ry="24" fill="#ff4056" opacity=".05"/>
+                <path d="M134 230h411l34 19H101l33-19Z" fill="#29232c" stroke="#55404d"/><path d="M123 249v42m434-42v42" stroke="#3e303a" stroke-width="8"/>
+                <rect x="162" y="107" width="154" height="106" rx="10" fill="#090a10" stroke="#57404f" stroke-width="3"/>
+                <rect x="171" y="116" width="136" height="85" rx="5" fill="#14111b"/>
+                <path d="M239 213v17m-31 0h63" stroke="#57404f" stroke-width="5"/>
+                <g class="as-screen-lines" stroke="#ff4056" stroke-linecap="round"><path d="M185 136h37m-37 13h84m-84 13h59m-59 13h90" opacity=".6"/><path class="as-screen-cursor" d="M185 189h7" stroke-width="3"/></g>
+                <rect x="464" y="153" width="47" height="69" rx="7" fill="#1b151e" stroke="#57404f"/><path d="M477 167h20m-20 9h20" stroke="#644556"/>
+                <circle class="as-tower-led" cx="488" cy="207" r="3" fill="#ff4056"/>
+                <path d="M286 227h113l12 8H275l11-8Z" fill="#2d2530" stroke="#62404e"/>
+                <g class="as-character">
+                  <path d="M332 207c0-29 15-43 37-43s37 14 37 43v20h-74v-20Z" fill="#27232e" stroke="#6c3a4b" stroke-width="2"/>
+                  <path d="m352 176 17 24 17-24" fill="#ff4056" opacity=".8"/>
+                  <circle cx="337" cy="109" r="12" fill="#302936"/><circle cx="401" cy="109" r="12" fill="#302936"/>
+                  <ellipse cx="369" cy="137" rx="43" ry="42" fill="#302936" stroke="#6c3a4b" stroke-width="2"/>
+                  <path d="M328 133c2-28 20-41 41-41s39 13 41 41c-16-11-27-15-41-15s-25 4-41 15Z" fill="#ff4056"/>
+                  <path d="m338 129 19 9-7 23m50-32-19 9 7 23" fill="#111118"/>
+                  <g class="as-agent-eyes"><circle cx="349" cy="143" r="4" fill="#ff6577"/><circle cx="389" cy="143" r="4" fill="#ff6577"/></g>
+                  <ellipse cx="369" cy="162" rx="8" ry="5" fill="#e4ccd5"/>
+                  <path d="M329 192c-8 4-12 16-10 26m88-26c8 4 12 16 10 26" stroke="#332a37" stroke-width="14" stroke-linecap="round"/>
+                  <ellipse class="as-hand as-hand-left" cx="319" cy="220" rx="10" ry="6" fill="#ff4056"/><ellipse class="as-hand as-hand-right" cx="417" cy="220" rx="10" ry="6" fill="#ff4056"/>
+                </g>
+                <path d="M139 224h-18v-31h18a7 7 0 0 1 0 14" stroke="#6c4052" stroke-width="3"/><path class="as-steam" d="M123 184c-5-6 6-9 1-15m9 15c-5-6 6-9 1-15" stroke="#ff4056" opacity=".4" stroke-linecap="round"/>
+              </svg>
+            </div>
+            <div class="as-scene-bottom"><div><span class="as-scene-dot"></span><span id="as-current-step">Pronto para receber uma missão</span></div><span id="as-checkpoint">Progresso salvo localmente</span></div>
+          </section>
+          <div class="as-stats"><div><span>Oportunidades individuais</span><strong id="as-found">0</strong></div><div><span>Selecionados</span><strong id="as-saved">0</strong></div><div><span>Rodadas</span><strong id="as-rounds">0 / 1</strong></div><div><span>Tempo ativo</span><strong id="as-active-time">0 min</strong></div></div>
+          <section class="as-mission-panel">
+            <div class="as-section-heading"><h3>Sua missão</h3><div><select id="as-history" aria-label="Missões salvas"><option value="">Missão atual</option></select><button class="as-link" type="button" data-studio="new">Nova missão</button></div></div>
+            <form id="as-mission-form">
+              <label class="as-field">O que vamos buscar?<textarea id="as-objective" rows="2" minlength="10" maxlength="1200" required placeholder="Ex.: encontrar projetos de criação de sites para pequenos negócios, que eu consiga entregar com ajuda de IA."></textarea></label>
+              <div class="as-form-grid"><label class="as-field">Foco<select id="as-category"><option value="freelance">Trabalhos e freelas</option><option value="clients">Possíveis clientes</option><option value="sales">Vendas e afiliados</option><option value="custom">Missão personalizada</option></select></label><label class="as-field">Habilidades / produto<input id="as-skills" maxlength="250" placeholder="Sites, design, edição de vídeo…"></label><label class="as-field">Região / idioma<input id="as-region" maxlength="100" placeholder="Brasil · remoto"></label><label class="as-field">IA local<select id="as-model"><option value="qwen3.5:4b">qwen3.5:4b</option></select></label></div>
+              <details class="as-options"><summary>Ritmo e limites</summary><div class="as-form-grid"><label class="as-field">Rodadas de pesquisa<input type="number" id="as-max-rounds" min="1" max="20" value="1"></label><label class="as-field">Intervalo entre rodadas (min)<input type="number" id="as-interval" min="5" max="1440" value="30"></label><label class="as-field">Limite de tempo ativo (min)<input type="number" id="as-max-minutes" min="5" max="240" value="30"></label><label class="as-field">Meta de oportunidades<input type="number" id="as-target-results" min="1" max="15" value="5"></label><label class="as-field">Limite de páginas<input type="number" id="as-max-pages" min="5" max="40" value="18"></label><label class="as-field">Teto de despesas (R$)<input type="number" id="as-budget" min="0" max="1000000" step="0.01" value="0"></label></div><p>0 reais permite apenas recursos sem cobrança por chamada. Energia e serviços externos devem ser registrados por você. O agente não movimenta dinheiro.</p></details>
+              <div class="as-browser-controls"><button type="button" class="ghost" data-studio="deepen" id="as-deepen" disabled>Aprofundar busca</button><button type="button" class="ghost" data-studio="browser">Assumir navegador</button><span id="as-browser-summary">O agente abre páginas e segue links em uma janela própria.</span></div><div class="as-controls"><button type="submit" class="as-primary" id="as-start">Salvar e iniciar missão</button><button type="button" class="ghost" data-studio="pause" id="as-pause" disabled>Pausar</button><button type="button" class="ghost" data-studio="resume" id="as-resume" disabled>Retomar</button><button type="button" class="as-link" data-studio="export" id="as-export" disabled>Exportar</button></div>
+              <p class="as-hint">Pesquisa na web com análise local. Ao fechar ou suspender o PC, o progresso fica salvo. A retomada é manual.</p>
+              <p class="as-hint">Salvar inicia uma nova missão com os campos acima. Retomar continua a missão já salva.</p>
+            </form>
+          </section>
+          <section class="as-results-panel"><div class="as-section-heading"><h3>Radar de oportunidades</h3><select id="as-filter" aria-label="Filtrar oportunidades"><option value="all">Todas</option><option value="saved">Selecionadas</option><option value="new">Para avaliar</option><option value="dismissed">Descartadas</option></select></div><div id="as-results" class="as-results"><div class="as-empty">Os links encontrados aparecerão aqui, com fonte e análise. Nenhuma oportunidade é inventada para preencher este painel.</div></div></section>
+          <details class="as-research-sources"><summary id="as-sources-title">Fontes examinadas e descartes</summary><div id="as-sources-list"></div></details><details class="as-finance"><summary>Receitas e despesas <span>Registro manual</span></summary><div class="as-finance-stats"><div>Receitas<strong id="as-income">R$ 0,00</strong></div><div>Despesas<strong id="as-expenses">R$ 0,00</strong></div><div>Saldo registrado<strong id="as-balance">R$ 0,00</strong></div></div><p>Sem conexão com banco ou carteira. Registre apenas valores reais; ao atingir o teto de despesas, a busca pausa.</p><form id="as-ledger-form"><select id="as-ledger-type" aria-label="Tipo de lançamento"><option value="income">Receita</option><option value="expense">Despesa</option></select><input id="as-ledger-value" type="number" min="0.01" step="0.01" placeholder="R$" aria-label="Valor" required><input id="as-ledger-note" maxlength="300" placeholder="Descrição do lançamento" aria-label="Descrição do lançamento" required><button type="submit" class="ghost" id="as-ledger-add" disabled>Registrar</button></form><div id="as-ledger-list"></div></details>
+        </section>
+        <section class="as-chat" aria-label="Chat e atividade do agente"><div class="as-chat-heading"><div><span class="as-eyebrow">CANAL DIRETO</span><h2>Converse com o agente</h2></div><span class="as-chat-indicator" aria-hidden="true"></span></div><div class="as-chat-tabs" role="group" aria-label="Filtrar canal"><button type="button" class="on" data-studio-filter="all" aria-pressed="true">Tudo</button><button type="button" data-studio-filter="chat" aria-pressed="false">Conversa</button><button type="button" data-studio-filter="log" aria-pressed="false">Atividade</button></div><div class="as-feed" id="as-feed" role="log" aria-label="Conversa e atividade" aria-live="polite"><div class="as-chat-welcome"><span aria-hidden="true">◈</span><strong>Vamos construir seu próximo passo.</strong><p>Defina uma missão. Aqui você acompanha as consultas, recebe análises e conversa com o agente.</p></div></div><div class="as-stream" id="as-stream" hidden aria-label="Resposta em andamento"></div><div class="as-live-feedback" id="as-live-feedback" role="status" aria-live="polite" hidden><span class="as-dots" aria-hidden="true"><i></i><i></i><i></i></span><div><strong id="as-live-feedback-label">Preparando resposta…</strong><small id="as-live-feedback-time">0 s</small></div><button type="button" data-studio="pause" title="Interromper a tarefa">Parar</button></div><div class="as-quick-actions"><button type="button" data-studio="proposal">Rascunhar proposta</button><button type="button" data-studio="product">Planejar produto</button></div><form class="as-chat-form" id="as-chat-form"><textarea id="as-chat-input" rows="2" maxlength="2500" placeholder="Pergunte, ajuste a direção ou peça um rascunho…" aria-label="Mensagem para o agente"></textarea><button type="submit" class="as-primary" id="as-chat-send" aria-label="Enviar mensagem ao agente" disabled>↑</button></form><p class="as-chat-note" id="as-chat-note">Conversar pausa a busca. Você escolhe quando retomar.</p></section>
+      </div>
+      <div class="as-notice" id="as-notice" role="status" hidden></div>
+    </main>
+
+    <!-- Diálogo: Lançar ferramenta -->
+    <div class="ov" id="ov" hidden>
+      <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dt">
+        <h2 id="dt">Lançar ferramenta</h2>
+        <p class="mu">Escolha a ferramenta e o modelo que ela vai usar.</p>
+        <div class="tools-box" id="tools-list"></div>
+        <label class="fl">Modelo<select id="lm"></select></label>
+        <div class="fl">Pasta do projeto
+          <div class="cwd-row">
+            <input id="launch-cwd" type="text" placeholder="Pasta onde a ferramenta vai abrir" spellcheck="false" aria-label="Pasta do projeto">
+            <button type="button" class="ghost" data-act="pickcwd">Escolher…</button>
+          </div>
+        </div>
+        <div class="cmd-preview" id="cmd-preview" title="Comando que será executado pelo Ollama">ollama launch claude</div>
+        <div class="acts">
+          <button class="ghost" data-act="close">Cancelar</button>
+          <button class="new" data-act="go">Lançar</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Diálogo: Baixar e gerenciar modelos do Ollama -->
+    <div class="ov" id="ov-models" hidden>
+      <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="mdl-title">
+        <h2 id="mdl-title">Modelos do Ollama</h2>
+        <p class="mu">Baixe novos modelos sem usar o terminal ou escolha uma sugestão abaixo.</p>
+        <div class="fl">Nome do modelo para baixar
+          <div class="cwd-row">
+            <input id="pull-input" type="text" placeholder="Ex: llama3.2:3b, gemma3:4b, qwen2.5-coder:7b" spellcheck="false">
+            <button type="button" class="new" id="btn-pull" data-act="startpull">Baixar</button>
+          </div>
+        </div>
+        <div class="pull-box" id="pull-box" hidden>
+          <div class="pull-head">
+            <span id="pull-status">Iniciando download…</span>
+            <span id="pull-pct">0%</span>
+          </div>
+          <div class="pull-bar"><div class="pull-fill" id="pull-fill"></div></div>
+        </div>
+        <div class="sec" style="padding:2px 0"><span>Sugestões recomendadas</span></div>
+        <div class="rec-list" id="rec-models"></div>
+        <div class="acts">
+          <button class="ghost" id="btn-cancel-pull" data-act="cancelpull" hidden>Cancelar download</button>
+          <button class="ghost" data-act="closemodels">Fechar</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Diálogo: Configurar Instruções do Projeto (System Prompt) -->
+    <div class="ov" id="ov-proj" hidden>
+      <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="prj-title">
+        <h2 id="prj-title">Configurar projeto</h2>
+        <p class="mu">Defina instruções padrão para orientar todas as conversas deste projeto.</p>
+        <label class="fl">Nome do projeto
+          <input id="proj-name-in" type="text" maxlength="30">
+        </label>
+        <label class="fl">Instruções para a IA neste projeto
+          <textarea id="proj-prompt-in" class="sr" placeholder="Ex: Responda sempre em português de forma direta, usando exemplos práticos em Python."></textarea>
+        </label>
+        <div class="acts">
+          <button class="ghost" data-act="closeproj">Cancelar</button>
+          <button class="new" data-act="saveproj">Salvar projeto</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Diálogo: Status e ajuda de conexão do Ollama -->
+    <div class="ov" id="ov-status" hidden>
+      <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="st-dlg-title">
+        <h2 id="st-dlg-title">Status do Ollama</h2>
+        <p class="mu" id="st-dlg-desc"></p>
+        <div class="steps" id="st-steps"></div>
+        <label class="fl">Endereço do servidor Ollama
+          <input id="ollama-host" type="url" value="http://localhost:11434" spellcheck="false">
+        </label>
+        <div class="acts">
+          <button class="ghost" data-act="closestatus">Fechar</button>
+          <button class="ghost" id="btn-unload-ollama" data-act="unloadollama" hidden>Liberar memória</button>
+          <button class="ghost" id="btn-start-forge" data-act="startforge" hidden>Iniciar gerador de imagens</button>
+          <button class="ghost" id="btn-start-ollama" data-act="startollama" hidden>Iniciar Ollama</button>
+          <button class="ghost" id="btn-dl-ollama" data-act="downloadollama" hidden>Baixar Ollama</button>
+          <button class="new" data-act="recheck">Verificar conexão</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="ov" id="ov-memory" hidden>
+      <section class="dlg memory-dialog" role="dialog" aria-modal="true" aria-labelledby="memory-heading">
+        <div class="memory-heading-row"><h2 id="memory-heading">Memórias do Ratel</h2><button type="button" class="ghost" data-memory="close">Fechar</button></div>
+        <p class="mu">Resumos curtos das suas conversas, compartilhados entre chats. Excluir uma memória não apaga a conversa original.</p>
+        <label class="memory-toggle"><input type="checkbox" id="memory-enabled" checked> Usar memórias nas respostas</label>
+        <div class="memory-obsidian"><strong>Obsidian</strong><small id="memory-obsidian-status">Sincronização não configurada.</small><div class="acts"><button class="ghost" type="button" data-memory="vault-connect">Escolher cofre</button><button class="ghost" type="button" data-memory="vault-sync">Sincronizar agora</button><button class="ghost" type="button" data-memory="vault-disconnect">Desconectar</button></div></div>
+        <input class="sr" id="memory-query" type="search" placeholder="Buscar nas memórias" aria-label="Buscar nas memórias">
+        <p class="mu" id="memory-status" role="status">Carregando memórias…</p>
+        <div id="memory-list" class="memory-list"></div>
+        <div class="acts"><button class="ghost" id="memory-prev" type="button" data-memory="prev">Anteriores</button><button class="ghost" id="memory-next" type="button" data-memory="next">Próximas</button><button class="ghost" type="button" data-memory="clear">Excluir todas</button></div>
+        <small class="mu memory-path" id="memory-path"></small>
+      </section>
+    </div>
+    <div class="toast" id="toast" role="status"></div>
+  </div>
+
+  <script src="ollama.js"></script>
+  <script src="forge.js"></script>
+  <script src="providers.js"></script>
+  <script src="app.js"></script>
+  <script src="memory-ui.js"></script>
+  <script src="agent-studio-ui.js"></script>
+</body>
+</html>

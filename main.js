@@ -1,0 +1,2151 @@
+const { app, BrowserWindow, ipcMain, shell, dialog, powerMonitor } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const zlib = require('zlib');
+const { pathToFileURL } = require('url');
+const { execFile, spawn } = require('child_process');
+
+const DEFAULT_HOST = 'http://127.0.0.1:11434';
+const DEFAULT_FORGE_HOST = 'http://127.0.0.1:7860';
+const activeStreams = new Map();
+const activePulls = new Map();
+const activeImageGens = new Map();
+
+const KNOWN_LAUNCH_TOOLS = [
+  { id: 'claude', name: 'Claude Code', desc: 'Programação com agentes no terminal' },
+  { id: 'codex', name: 'Codex', desc: 'Assistente de código da OpenAI' },
+  { id: 'opencode', name: 'OpenCode', desc: 'Agente de código no terminal' },
+  { id: 'qwen', name: 'Qwen Code', desc: 'Agente de código Qwen no terminal' },
+  { id: 'vscode', name: 'VS Code', desc: 'Abrir integração no Visual Studio Code' }
+];
+
+/**
+ * Gera os arquivos icon.png e icon.ico oficiais do Ratel (256x256) caso ainda não existam,
+ * garantindo que a janela do Windows, a barra de tarefas e o instalador usem a identidade do Ratel.
+ */
+function ensureAppIcon(advanced = false) {
+  const icoPath = path.join(__dirname, advanced ? 'icon-dark.ico' : 'icon.ico');
+  const pngPath = path.join(__dirname, advanced ? 'icon-dark.png' : 'icon.png');
+  if (fs.existsSync(icoPath) && fs.existsSync(pngPath)) {
+    return icoPath;
+  }
+
+  try {
+    const size = 256;
+    const raw = Buffer.alloc(size * (size * 4 + 1));
+
+    function samplePixel(vx, vy) {
+      // Coordenadas no viewBox 40..280 (tamanho 240)
+      const dx = Math.abs(vx - 160) - (120 - 52);
+      const dy = Math.abs(vy - 160) - (120 - 52);
+      const distRect = Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0) - 52;
+      if (distRect > 0) return [0, 0, 0, 0];
+      if (advanced && distRect > -2) return [255, 64, 86, 255];
+
+      // Olhos mel (#E8A317)
+      if (Math.hypot(vx - 138, vy - 176) <= 5.2 || Math.hypot(vx - 182, vy - 176) <= 5.2) {
+        return advanced ? [255, 64, 86, 255] : [232, 163, 23, 255];
+      }
+
+      // Focinho prata (#E8E6E1)
+      if (((vx - 160) / 11) ** 2 + ((vy - 205) / 7) ** 2 <= 1) {
+        return advanced ? [255, 64, 86, 255] : [232, 230, 225, 255];
+      }
+
+      // Manto prateado superior (#E8E6E1)
+      const inHeadHoriz = vx >= 98 && vx <= 222;
+      if (inHeadHoriz) {
+        const normX = (vx - 160) / 62;
+        const topY = 100 + 62 * (normX ** 2);
+        const botY = 140 + 22 * (normX ** 2);
+        if (vy >= topY && vy <= botY) {
+          return advanced ? [255, 64, 86, 255] : [232, 230, 225, 255];
+        }
+      }
+
+      // Cabeça e orelhas carvão (#14110F)
+      const inLeftEar = Math.hypot(vx - 110, vy - 118) <= 13;
+      const inRightEar = Math.hypot(vx - 210, vy - 118) <= 13;
+      const inHead = ((vx - 160) / 62) ** 2 + ((vy - 168) / 58) ** 2 <= 1;
+      if (inLeftEar || inRightEar || inHead) {
+        return advanced ? [32, 32, 39, 255] : [20, 17, 15, 255];
+      }
+
+      // Fundo quadrado arredondado mel (#E8A317)
+      return advanced ? [8, 8, 11, 255] : [232, 163, 23, 255];
+    }
+
+    const offsets = [0.25, 0.75];
+    for (let y = 0; y < size; y++) {
+      const rowStart = y * (size * 4 + 1);
+      raw[rowStart] = 0; // filtro PNG None
+      for (let x = 0; x < size; x++) {
+        let r = 0, g = 0, b = 0, a = 0;
+        for (const oy of offsets) {
+          for (const ox of offsets) {
+            const vx = 40 + ((x + ox) / size) * 240;
+            const vy = 40 + ((y + oy) / size) * 240;
+            const rgba = samplePixel(vx, vy);
+            r += rgba[0];
+            g += rgba[1];
+            b += rgba[2];
+            a += rgba[3];
+          }
+        }
+        const idx = rowStart + 1 + x * 4;
+        raw[idx] = r >> 2;
+        raw[idx + 1] = g >> 2;
+        raw[idx + 2] = b >> 2;
+        raw[idx + 3] = a >> 2;
+      }
+    }
+
+    function crc32(buf) {
+      let c = 0xffffffff;
+      for (let i = 0; i < buf.length; i++) {
+        c ^= buf[i];
+        for (let k = 0; k < 8; k++) {
+          c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0);
+        }
+      }
+      return (c ^ 0xffffffff) >>> 0;
+    }
+
+    function makeChunk(type, data) {
+      const len = Buffer.alloc(4);
+      len.writeUInt32BE(data.length, 0);
+      const typeBuf = Buffer.from(type, 'ascii');
+      const crcBuf = Buffer.alloc(4);
+      crcBuf.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
+      return Buffer.concat([len, typeBuf, data, crcBuf]);
+    }
+
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(size, 0);
+    ihdr.writeUInt32BE(size, 4);
+    ihdr[8] = 8; // bit depth
+    ihdr[9] = 6; // RGBA
+    ihdr[10] = 0;
+    ihdr[11] = 0;
+    ihdr[12] = 0;
+
+    const idat = zlib.deflateSync(raw, { level: 9 });
+    const pngSig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+    const pngBuf = Buffer.concat([
+      pngSig,
+      makeChunk('IHDR', ihdr),
+      makeChunk('IDAT', idat),
+      makeChunk('IEND', Buffer.alloc(0))
+    ]);
+
+    fs.writeFileSync(pngPath, pngBuf);
+
+    const icoHeader = Buffer.alloc(22);
+    icoHeader.writeUInt16LE(0, 0);
+    icoHeader.writeUInt16LE(1, 2);
+    icoHeader.writeUInt16LE(1, 4);
+    icoHeader.writeUInt8(0, 6); // 256px
+    icoHeader.writeUInt8(0, 7); // 256px
+    icoHeader.writeUInt8(0, 8);
+    icoHeader.writeUInt8(0, 9);
+    icoHeader.writeUInt16LE(1, 10);
+    icoHeader.writeUInt16LE(32, 12);
+    icoHeader.writeUInt32LE(pngBuf.length, 14);
+    icoHeader.writeUInt32LE(22, 18);
+
+    fs.writeFileSync(icoPath, Buffer.concat([icoHeader, pngBuf]));
+    return icoPath;
+  } catch (_) {
+    return null;
+  }
+}
+
+function getStateFilePath() {
+  return path.join(app.getPath('userData'), 'ratel-state.json');
+}
+
+function resolveCandidateHosts(customHost) {
+  const rawHost = (customHost || DEFAULT_HOST).trim().replace(/\/+$/, '');
+  const candidates = [rawHost];
+  if (rawHost.includes('localhost')) {
+    candidates.push(rawHost.replace('localhost', '127.0.0.1'));
+  } else if (rawHost.includes('127.0.0.1')) {
+    candidates.push(rawHost.replace('127.0.0.1', 'localhost'));
+  }
+  return { rawHost, candidates };
+}
+
+function findOllamaBinary() {
+  return new Promise((resolve) => {
+    const localAppData = process.env.LOCALAPPDATA || '';
+    const winDefaultExe = path.join(localAppData, 'Programs', 'Ollama', 'ollama.exe');
+
+    execFile('ollama', ['--version'], { timeout: 3000, windowsHide: true }, (err, stdout, stderr) => {
+      const output = `${stdout || ''} ${stderr || ''}`.trim();
+      if (!err || output.toLowerCase().includes('version')) {
+        const match = output.match(/(\d+\.\d+\.\d+)/);
+        return resolve({
+          installed: true,
+          binPath: 'ollama',
+          cliVersion: match ? match[1] : null
+        });
+      }
+
+      if (localAppData && fs.existsSync(winDefaultExe)) {
+        return resolve({
+          installed: true,
+          binPath: winDefaultExe,
+          cliVersion: null
+        });
+      }
+
+      resolve({
+        installed: false,
+        binPath: null,
+        cliVersion: null
+      });
+    });
+  });
+}
+
+async function fetchJsonWithTimeout(url, timeoutMs = 3000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: ctrl.signal
+    });
+    return res;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const modelContextCache = new Map();
+
+async function fetchModelContextLength(host, modelName, digest) {
+  if (!modelName) return 32768;
+  const cacheKey = `${modelName}:${digest || ''}`;
+  if (modelContextCache.has(cacheKey)) {
+    return modelContextCache.get(cacheKey);
+  }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 1500);
+  try {
+    const res = await fetch(`${host}/api/show`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: modelName }),
+      signal: ctrl.signal
+    });
+    if (res.ok) {
+      const info = await res.json();
+      let ctx = 0;
+      if (info && typeof info.parameters === 'string') {
+        const m = info.parameters.match(/num_ctx\s+(\d+)/i);
+        if (m) ctx = Number(m[1]);
+      }
+      if (!ctx && info && info.model_info && typeof info.model_info === 'object') {
+        for (const [k, v] of Object.entries(info.model_info)) {
+          if (/context_length$/i.test(k) && typeof v === 'number' && v > 0) {
+            ctx = v;
+            break;
+          }
+        }
+      }
+      if (ctx > 0) {
+        modelContextCache.set(cacheKey, ctx);
+        return ctx;
+      }
+    }
+  } catch (_) {
+  } finally {
+    clearTimeout(timer);
+  }
+  return 131072;
+}
+
+ipcMain.handle('ollama:check', async (_event, customHost) => {
+  const { rawHost, candidates } = resolveCandidateHosts(customHost);
+
+  for (const host of candidates) {
+    try {
+      const res = await fetchJsonWithTimeout(`${host}/api/tags`, 3000);
+      if (!res.ok) {
+        return {
+          online: false,
+          installed: true,
+          status: 'error',
+          httpStatus: res.status,
+          host,
+          models: [],
+          version: null
+        };
+      }
+
+      const data = await res.json();
+      const rawModels = Array.isArray(data && data.models) ? data.models : [];
+      const models = await Promise.all(
+        rawModels.map(async (m) => {
+          const contextTokens = await fetchModelContextLength(host, m.name || m.model, m.digest);
+          return { ...m, contextTokens };
+        })
+      );
+
+      let version = null;
+      let runningModels = [];
+      try {
+        const [vRes, psRes] = await Promise.all([
+          fetchJsonWithTimeout(`${host}/api/version`, 1500).catch(() => null),
+          fetchJsonWithTimeout(`${host}/api/ps`, 1500).catch(() => null)
+        ]);
+        if (vRes && vRes.ok) {
+          const vData = await vRes.json();
+          version = vData && vData.version ? vData.version : null;
+        }
+        if (psRes && psRes.ok) {
+          const psData = await psRes.json();
+          if (psData && Array.isArray(psData.models)) {
+            runningModels = psData.models.map((rm) => ({
+              name: String(rm.name || rm.model || '').replace(/:latest$/, ''),
+              size: rm.size || 0,
+              sizeVram: rm.size_vram || 0,
+              gpuPercent: rm.size > 0 ? Math.round(((rm.size_vram || 0) / rm.size) * 100) : 0
+            }));
+          }
+        }
+      } catch (_) {}
+
+      return {
+        online: true,
+        installed: true,
+        status: 'online',
+        host,
+        models,
+        runningModels,
+        version
+      };
+    } catch (_) {
+      // Tenta próximo candidato
+    }
+  }
+
+  const cliInfo = await findOllamaBinary();
+  return {
+    online: false,
+    installed: cliInfo.installed,
+    cliVersion: cliInfo.cliVersion,
+    status: cliInfo.installed ? 'offline' : 'not_installed',
+    host: rawHost,
+    models: [],
+    runningModels: [],
+    version: null
+  };
+});
+
+ipcMain.handle('ollama:unload', async (_event, customHost) => {
+  const { candidates } = resolveCandidateHosts(customHost);
+  for (const host of candidates) {
+    try {
+      const psRes = await fetchJsonWithTimeout(`${host}/api/ps`, 2000);
+      if (!psRes.ok) continue;
+      const psData = await psRes.json();
+      const running = Array.isArray(psData && psData.models) ? psData.models : [];
+      for (const rm of running) {
+        const name = rm.name || rm.model;
+        if (name) {
+          await fetch(`${host}/api/chat`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model: name, messages: [], keep_alive: 0 }),
+            signal: AbortSignal.timeout(8000)
+          });
+        }
+      }
+      return { ok: true, count: running.length };
+    } catch (_) {}
+  }
+  return { ok: false };
+});
+
+ipcMain.handle('ollama:warmup', async (_event, { host: customHost, model }) => {
+  if (!model) return false;
+  const { candidates } = resolveCandidateHosts(customHost);
+  for (const host of candidates) {
+    try {
+      await fetch(`${host}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model,
+          messages: [],
+          keep_alive: '30m'
+        })
+      });
+      return true;
+    } catch (_) {}
+  }
+  return false;
+});
+
+ipcMain.handle('ollama:delete-model', async (_event, { host: customHost, model }) => {
+  if (!model) return { ok: false, error: 'Modelo inválido.' };
+  const { candidates } = resolveCandidateHosts(customHost);
+  for (const host of candidates) {
+    try {
+      const res = await fetch(`${host}/api/delete`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model })
+      });
+      if (res.ok) return { ok: true };
+      const txt = await res.text();
+      return { ok: false, error: txt || `Erro HTTP ${res.status}` };
+    } catch (_) {}
+  }
+  return { ok: false, error: 'Não foi possível conectar ao Ollama para remover o modelo.' };
+});
+
+// Download de modelos em streaming (/api/pull)
+ipcMain.on('ollama:pull-stream', async (event, payload) => {
+  const { pullId, host: customHost, model } = payload || {};
+  const { candidates } = resolveCandidateHosts(customHost);
+  const ctrl = new AbortController();
+  activePulls.set(pullId, ctrl);
+
+  let res = null;
+  let lastErr = null;
+  for (const host of candidates) {
+    try {
+      res = await fetch(`${host}/api/pull`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model, stream: true }),
+        signal: ctrl.signal
+      });
+      break;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+
+  if (!res) {
+    activePulls.delete(pullId);
+    if (!event.sender.isDestroyed()) {
+      event.sender.send('ollama:pull-error', {
+        pullId,
+        error: lastErr ? lastErr.message : 'Ollama desligado ou sem resposta.'
+      });
+    }
+    return;
+  }
+
+  if (!res.ok) {
+    let errText = `HTTP ${res.status}`;
+    try {
+      const j = await res.json();
+      if (j && j.error) errText = j.error;
+    } catch (_) {}
+    activePulls.delete(pullId);
+    if (!event.sender.isDestroyed()) {
+      event.sender.send('ollama:pull-error', { pullId, error: errText });
+    }
+    return;
+  }
+
+  try {
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        try {
+          const parsed = JSON.parse(trimmed);
+          if (parsed.error) {
+            activePulls.delete(pullId);
+            if (!event.sender.isDestroyed()) {
+              event.sender.send('ollama:pull-error', { pullId, error: parsed.error });
+            }
+            return;
+          }
+          if (!event.sender.isDestroyed()) {
+            event.sender.send('ollama:pull-progress', {
+              pullId,
+              status: parsed.status || 'Baixando…',
+              completed: parsed.completed || 0,
+              total: parsed.total || 0
+            });
+          }
+        } catch (_) {}
+      }
+    }
+
+    activePulls.delete(pullId);
+    if (!event.sender.isDestroyed()) {
+      event.sender.send('ollama:pull-done', { pullId, model });
+    }
+  } catch (err) {
+    activePulls.delete(pullId);
+    if (err && err.name === 'AbortError') return;
+    if (!event.sender.isDestroyed()) {
+      event.sender.send('ollama:pull-error', {
+        pullId,
+        error: err ? err.message : 'Download interrompido.'
+      });
+    }
+  }
+});
+
+ipcMain.on('ollama:pull-abort', (_event, pullId) => {
+  const ctrl = activePulls.get(pullId);
+  if (ctrl) {
+    ctrl.abort();
+    activePulls.delete(pullId);
+  }
+});
+
+ipcMain.handle('ollama:tools', async () => {
+  const cliInfo = await findOllamaBinary();
+  if (!cliInfo.installed || !cliInfo.binPath) {
+    return {
+      supported: true,
+      tools: KNOWN_LAUNCH_TOOLS,
+      defaultCwd: process.cwd()
+    };
+  }
+
+  return new Promise((resolve) => {
+    execFile(cliInfo.binPath, ['launch', '--help'], { timeout: 3500, windowsHide: true }, (err, stdout, stderr) => {
+      const helpText = `${stdout || ''}\n${stderr || ''}`.toLowerCase();
+      if (err && !helpText.includes('supported integrations')) {
+        return resolve({
+          supported: true,
+          tools: KNOWN_LAUNCH_TOOLS,
+          defaultCwd: process.cwd()
+        });
+      }
+
+      const filtered = KNOWN_LAUNCH_TOOLS.filter((t) => helpText.includes(`  ${t.id} `));
+      resolve({
+        supported: true,
+        tools: filtered.length ? filtered : KNOWN_LAUNCH_TOOLS,
+        defaultCwd: process.cwd()
+      });
+    });
+  });
+});
+
+ipcMain.handle('dialog:pick-folder', async (event, currentPath) => {
+  const win = BrowserWindow.fromWebContents(event.sender) || BrowserWindow.getFocusedWindow();
+  const options = {
+    title: 'Escolher pasta do projeto para a ferramenta',
+    buttonLabel: 'Selecionar pasta',
+    defaultPath: currentPath && fs.existsSync(currentPath) ? currentPath : app.getPath('desktop'),
+    properties: ['openDirectory', 'createDirectory']
+  };
+  const res = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+  if (res.canceled || !res.filePaths || !res.filePaths[0]) {
+    return null;
+  }
+  return res.filePaths[0];
+});
+
+// Seletor nativo de arquivos (imagens, texto, código e dados) para anexar à conversa
+ipcMain.handle('dialog:pick-files', async (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender) || BrowserWindow.getFocusedWindow();
+  const options = {
+    title: 'Anexar arquivos ou imagens à conversa',
+    buttonLabel: 'Anexar',
+    properties: ['openFile', 'multiSelections'],
+    filters: [
+      {
+        name: 'Imagens, Textos e Código',
+        extensions: [
+          'png', 'jpg', 'jpeg', 'webp', 'gif',
+          'txt', 'md', 'csv', 'json', 'py', 'js', 'ts', 'jsx', 'tsx',
+          'html', 'css', 'sql', 'xml', 'yaml', 'yml', 'toml', 'ini',
+          'log', 'c', 'cpp', 'h', 'java', 'cs', 'go', 'rs', 'php', 'rb', 'sh', 'bat', 'ps1'
+        ]
+      },
+      { name: 'Todos os arquivos', extensions: ['*'] }
+    ]
+  };
+  const res = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+  if (res.canceled || !res.filePaths || !res.filePaths.length) {
+    return [];
+  }
+
+  const MAX_TEXT_BYTES = 250 * 1024;
+  const IMG_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
+  const attached = [];
+  for (const fp of res.filePaths) {
+    try {
+      const stat = fs.statSync(fp);
+      const rawBuf = fs.readFileSync(fp);
+      const ext = path.extname(fp).toLowerCase();
+      if (IMG_EXT.has(ext)) {
+        const mime = ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : `image/${ext.slice(1)}`;
+        const base64 = rawBuf.toString('base64');
+        attached.push({
+          name: path.basename(fp),
+          size: stat.size,
+          isImage: true,
+          base64,
+          dataUrl: `data:${mime};base64,${base64}`
+        });
+      } else {
+        const truncated = stat.size > MAX_TEXT_BYTES;
+        const content = rawBuf.subarray(0, MAX_TEXT_BYTES).toString('utf-8');
+        attached.push({
+          name: path.basename(fp),
+          size: stat.size,
+          isImage: false,
+          truncated,
+          content
+        });
+      }
+    } catch (_) {}
+  }
+  return attached;
+});
+
+ipcMain.handle('ollama:launch', async (_event, payload) => {
+  const { toolId, toolName, model, cwd } = payload || {};
+  if (!toolId || !model) {
+    return { ok: false, error: 'Escolha uma ferramenta e um modelo antes de lançar.' };
+  }
+
+  const cliInfo = await findOllamaBinary();
+  if (!cliInfo.installed || !cliInfo.binPath) {
+    return {
+      ok: false,
+      error: 'O Ollama não foi encontrado neste computador. Instale o Ollama antes de lançar ferramentas.'
+    };
+  }
+
+  const workDir = cwd && fs.existsSync(cwd) ? cwd : os.homedir();
+  const safeTool = String(toolId).replace(/[^a-z0-9_-]/gi, '');
+  const safeModel = String(model).trim().replace(/[^a-zA-Z0-9._:/-]/g, '');
+  const fullCmd =
+    safeTool === 'vscode'
+      ? `ollama launch ${safeTool} --model ${safeModel} & where code >nul 2>nul && code .`
+      : `ollama launch ${safeTool} --model ${safeModel}`;
+  const winTitle = `Ratel - ${toolName || safeTool} (${safeModel})`;
+
+  try {
+    if (process.platform === 'win32') {
+      const child = spawn(
+        'cmd.exe',
+        ['/d', '/s', '/c', `start "${winTitle}" /d "${workDir}" cmd.exe /k "${fullCmd}"`],
+        {
+          cwd: workDir,
+          detached: true,
+          stdio: 'ignore',
+          windowsVerbatimArguments: true,
+          windowsHide: false
+        }
+      );
+      child.unref();
+    } else {
+      const child = spawn(cliInfo.binPath, ['launch', safeTool, '--model', safeModel], {
+        cwd: workDir,
+        detached: true,
+        stdio: 'ignore'
+      });
+      child.unref();
+    }
+
+    return {
+      ok: true,
+      command: `ollama launch ${safeTool} --model ${safeModel}`,
+      cwd: workDir
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: `Não foi possível abrir o terminal para lançar ${toolName || safeTool}: ${err.message || 'erro desconhecido'}`
+    };
+  }
+});
+
+async function postChatRequest(candidates, bodyObj, signal) {
+  let lastErr = null;
+  for (const host of candidates) {
+    try {
+      const res = await fetch(`${host}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(bodyObj),
+        signal
+      });
+      return { res, host };
+    } catch (err) {
+      lastErr = err;
+      if (err && err.name === 'AbortError') throw err;
+    }
+  }
+  throw lastErr || new Error('Sem resposta do servidor Ollama');
+}
+
+ipcMain.on('ollama:chat-stream', async (event, payload) => {
+  const { requestId, host: customHost, model, messages, think, temperature } = payload || {};
+  const { candidates } = resolveCandidateHosts(customHost);
+  const ctrl = new AbortController();
+  activeStreams.set(requestId, ctrl);
+
+  let res = null;
+  const wantThink = Boolean(think);
+  const optionsObj = typeof temperature === 'number' ? { temperature } : undefined;
+
+  try {
+    const reqBody = {
+      model,
+      messages,
+      stream: true,
+      think: wantThink,
+      ...(optionsObj ? { options: optionsObj } : {}),
+      keep_alive: '30m'
+    };
+
+    const attempt = await postChatRequest(candidates, reqBody, ctrl.signal);
+    res = attempt.res;
+
+    if (res.status === 400) {
+      const fallbackAttempt = await postChatRequest(
+        candidates,
+        {
+          model,
+          messages,
+          stream: true,
+          ...(optionsObj ? { options: optionsObj } : {}),
+          keep_alive: '30m'
+        },
+        ctrl.signal
+      );
+      res = fallbackAttempt.res;
+    }
+  } catch (err) {
+    activeStreams.delete(requestId);
+    if (err && err.name === 'AbortError') return;
+    if (!event.sender.isDestroyed()) {
+      event.sender.send('ollama:chat-error', {
+        requestId,
+        code: 'network_error',
+        message: err ? err.message : 'Sem resposta do servidor Ollama'
+      });
+    }
+    return;
+  }
+
+  if (!res.ok) {
+    let errBody = '';
+    try {
+      const errJson = await res.json();
+      errBody = errJson && errJson.error ? errJson.error : JSON.stringify(errJson);
+    } catch (_) {
+      try {
+        errBody = await res.text();
+      } catch (_) {}
+    }
+    activeStreams.delete(requestId);
+    if (!event.sender.isDestroyed()) {
+      event.sender.send('ollama:chat-error', {
+        requestId,
+        code: 'http_error',
+        status: res.status,
+        message: errBody || `Erro HTTP ${res.status}`
+      });
+    }
+    return;
+  }
+
+  try {
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
+    let promptTokens = 0;
+    let completionTokens = 0;
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        try {
+          const parsed = JSON.parse(trimmed);
+          if (parsed.error) {
+            if (!event.sender.isDestroyed()) {
+              event.sender.send('ollama:chat-error', {
+                requestId,
+                code: 'stream_error',
+                message: parsed.error
+              });
+            }
+            activeStreams.delete(requestId);
+            return;
+          }
+          if (typeof parsed.prompt_eval_count === 'number') promptTokens = parsed.prompt_eval_count;
+          if (typeof parsed.eval_count === 'number') completionTokens = parsed.eval_count;
+          const content = parsed.message && typeof parsed.message.content === 'string'
+            ? parsed.message.content
+            : '';
+          const thinking = parsed.message && typeof parsed.message.thinking === 'string'
+            ? parsed.message.thinking
+            : '';
+          if ((content || thinking) && !event.sender.isDestroyed()) {
+            event.sender.send('ollama:chat-chunk', {
+              requestId,
+              content,
+              thinking
+            });
+          }
+        } catch (_) {}
+      }
+    }
+
+    if (buffer.trim()) {
+      try {
+        const parsed = JSON.parse(buffer.trim());
+        if (typeof parsed.prompt_eval_count === 'number') promptTokens = parsed.prompt_eval_count;
+        if (typeof parsed.eval_count === 'number') completionTokens = parsed.eval_count;
+        const content = parsed.message && typeof parsed.message.content === 'string'
+          ? parsed.message.content
+          : '';
+        if (content && !event.sender.isDestroyed()) {
+          event.sender.send('ollama:chat-chunk', {
+            requestId,
+            content
+          });
+        }
+      } catch (_) {}
+    }
+
+    activeStreams.delete(requestId);
+    if (!event.sender.isDestroyed()) {
+      event.sender.send('ollama:chat-done', {
+        requestId,
+        promptTokens,
+        completionTokens,
+        totalTokens: promptTokens + completionTokens
+      });
+    }
+  } catch (err) {
+    activeStreams.delete(requestId);
+    if (err && err.name === 'AbortError') return;
+    if (!event.sender.isDestroyed()) {
+      event.sender.send('ollama:chat-error', {
+        requestId,
+        code: 'stream_interrupted',
+        message: err ? err.message : 'Conexão interrompida durante a resposta'
+      });
+    }
+  }
+});
+
+ipcMain.on('ollama:chat-abort', (_event, requestId) => {
+  if (requestId) {
+    const ctrl = activeStreams.get(requestId);
+    if (ctrl) {
+      ctrl.abort();
+      activeStreams.delete(requestId);
+    }
+  } else {
+    for (const [id, ctrl] of activeStreams.entries()) {
+      ctrl.abort();
+      activeStreams.delete(id);
+    }
+  }
+});
+
+ipcMain.handle('ollama:start', async () => {
+  const cliInfo = await findOllamaBinary();
+  if (!cliInfo.installed || !cliInfo.binPath) {
+    return { ok: false, reason: 'not_installed' };
+  }
+
+  try {
+    const child = spawn(cliInfo.binPath, ['serve'], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true
+    });
+    child.unref();
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, reason: err.message || 'spawn_error' };
+  }
+});
+
+ipcMain.handle('storage:load', async () => {
+  try {
+    const file = getStateFilePath();
+    if (fs.existsSync(file)) {
+      const raw = fs.readFileSync(file, 'utf-8');
+      return JSON.parse(raw);
+    }
+  } catch (_) {}
+  return null;
+});
+
+ipcMain.handle('storage:save', async (_event, state) => {
+  try {
+    const file = getStateFilePath();
+    fs.writeFileSync(file, JSON.stringify(state, null, 2), 'utf-8');
+    try { await memoryManager.sync(state.chats); } catch (err) { console.error('Falha ao salvar memórias:', err.message); }
+    return true;
+  } catch (_) {}
+  return false;
+});
+
+ipcMain.handle('shell:openExternal', async (_event, url) => {
+  if (typeof url === 'string' && /^https:\/\//i.test(url)) {
+    await shell.openExternal(url);
+    return true;
+  }
+  return false;
+});
+
+ipcMain.handle('dialog:export-chat', async (event, { defaultName, content }) => {
+  const win = BrowserWindow.fromWebContents(event.sender) || BrowserWindow.getFocusedWindow();
+  const safeName = String(defaultName || 'conversa-ratel')
+    .replace(/[<>:"/\\|?*\x00-\x1F]/g, '-')
+    .slice(0, 60);
+  const options = {
+    title: 'Exportar conversa do Ratel',
+    buttonLabel: 'Salvar conversa',
+    defaultPath: path.join(app.getPath('documents'), `${safeName}.md`),
+    filters: [
+      { name: 'Documento Markdown (.md)', extensions: ['md'] },
+      { name: 'Arquivo de Texto (.txt)', extensions: ['txt'] }
+    ]
+  };
+  const res = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+  if (res.canceled || !res.filePath) {
+    return { ok: false, canceled: true };
+  }
+  try {
+    fs.writeFileSync(res.filePath, content || '', 'utf-8');
+    return { ok: true, filePath: res.filePath };
+  } catch (err) {
+    return { ok: false, error: err.message || 'Erro ao salvar o arquivo.' };
+  }
+});
+
+// ============================================================================
+// Integração Stable Diffusion WebUI Forge (Geração Local de Imagens)
+// ============================================================================
+
+function ensureForgeApiFlag(webuiUserBat) {
+  try {
+    if (!webuiUserBat || !fs.existsSync(webuiUserBat)) return false;
+    const raw = fs.readFileSync(webuiUserBat, 'utf-8');
+    const lines = raw.split(/\r?\n/);
+    let modified = false;
+    const updated = lines.map((line) => {
+      if (/^\s*set\s+COMMANDLINE_ARGS=/i.test(line)) {
+        if (!/--api(\s|$)/i.test(line)) {
+          modified = true;
+          const parts = line.split('=');
+          const existing = parts.slice(1).join('=').trim();
+          return `set COMMANDLINE_ARGS=${existing ? existing + ' --api' : '--api'}`;
+        }
+      }
+      return line;
+    });
+    if (modified) {
+      fs.writeFileSync(webuiUserBat, updated.join('\r\n'), 'utf-8');
+    }
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function findForgeInstall(customDir) {
+  const home = os.homedir();
+  const searchRoots = [
+    customDir,
+    path.join(home, 'Downloads', 'webui_forge_cu121_torch231'),
+    path.join(home, 'Desktop', 'webui_forge_cu121_torch231'),
+    path.join(home, 'webui_forge_cu121_torch231'),
+    'C:\\webui_forge_cu121_torch231'
+  ].filter(Boolean);
+
+  // Procura também pastas começando com webui_forge em Downloads e Desktop
+  for (const base of [path.join(home, 'Downloads'), path.join(home, 'Desktop'), home]) {
+    try {
+      if (fs.existsSync(base)) {
+        const entries = fs.readdirSync(base, { withFileTypes: true });
+        for (const e of entries) {
+          if (e.isDirectory() && /forge|stable-diffusion/i.test(e.name)) {
+            searchRoots.push(path.join(base, e.name));
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  for (const dir of searchRoots) {
+    try {
+      if (!dir || !fs.existsSync(dir)) continue;
+      const runBat = path.join(dir, 'run.bat');
+      const webuiUserSub = path.join(dir, 'webui', 'webui-user.bat');
+      const webuiUserDirect = path.join(dir, 'webui-user.bat');
+
+      if (fs.existsSync(runBat) && fs.existsSync(webuiUserSub)) {
+        ensureForgeApiFlag(webuiUserSub);
+        return {
+          installed: true,
+          rootDir: dir,
+          launchBat: runBat,
+          webuiUserBat: webuiUserSub
+        };
+      }
+      if (fs.existsSync(webuiUserDirect)) {
+        ensureForgeApiFlag(webuiUserDirect);
+        return {
+          installed: true,
+          rootDir: dir,
+          launchBat: webuiUserDirect,
+          webuiUserBat: webuiUserDirect
+        };
+      }
+    } catch (_) {}
+  }
+
+  return { installed: false, rootDir: null, launchBat: null, webuiUserBat: null };
+}
+
+ipcMain.handle('forge:check', async (_event, { host: customHost, forgeDir } = {}) => {
+  const { rawHost, candidates } = resolveCandidateHosts(customHost || DEFAULT_FORGE_HOST);
+  const installInfo = findForgeInstall(forgeDir);
+
+  for (const host of candidates) {
+    try {
+      const res = await fetchJsonWithTimeout(`${host}/sdapi/v1/sd-models`, 2800);
+      if (res.ok) {
+        const modelsRaw = await res.json();
+        const models = Array.isArray(modelsRaw)
+          ? modelsRaw.map((m) => ({
+              title: m.title || m.model_name || 'Stable Diffusion',
+              name: m.model_name || m.title || 'Stable Diffusion'
+            }))
+          : [];
+
+        let activeModel = models[0] ? models[0].title : 'v1-5-pruned-emaonly.safetensors';
+        try {
+          const optRes = await fetchJsonWithTimeout(`${host}/sdapi/v1/options`, 1500);
+          if (optRes.ok) {
+            const opt = await optRes.json();
+            if (opt && opt.sd_model_checkpoint) {
+              activeModel = opt.sd_model_checkpoint;
+            }
+          }
+        } catch (_) {}
+
+        return {
+          online: true,
+          apiEnabled: true,
+          installed: true,
+          status: 'online',
+          host,
+          models,
+          activeModel,
+          forgeDir: installInfo.rootDir
+        };
+      }
+
+      if (res.status === 404) {
+        // Verifica se o Forge está aberto porém sem a flag --api ativa
+        const rootRes = await fetchJsonWithTimeout(`${host}/`, 2000).catch(() => null);
+        if (rootRes && rootRes.ok) {
+          return {
+            online: false,
+            apiEnabled: false,
+            installed: true,
+            status: 'api_disabled',
+            host,
+            models: [],
+            activeModel: null,
+            forgeDir: installInfo.rootDir
+          };
+        }
+      }
+    } catch (_) {}
+  }
+
+  return {
+    online: false,
+    apiEnabled: false,
+    installed: installInfo.installed,
+    status: installInfo.installed ? 'offline' : 'not_installed',
+    host: rawHost,
+    models: [],
+    activeModel: null,
+    forgeDir: installInfo.rootDir
+  };
+});
+
+ipcMain.handle('forge:start', async (_event, { forgeDir, restartIfRunning } = {}) => {
+  const installInfo = findForgeInstall(forgeDir);
+  if (!installInfo.installed || !installInfo.launchBat) {
+    return {
+      ok: false,
+      error: 'Pasta do Forge não encontrada automaticamente. Escolha a pasta onde está o run.bat ou webui-user.bat.'
+    };
+  }
+
+  ensureForgeApiFlag(installInfo.webuiUserBat);
+
+  if (restartIfRunning && process.platform === 'win32') {
+    await new Promise((resolve) => {
+      execFile(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-Command',
+          'Get-NetTCPConnection -LocalPort 7860 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }'
+        ],
+        { timeout: 4000, windowsHide: true },
+        () => resolve()
+      );
+    });
+  }
+
+  try {
+    const workDir = path.dirname(installInfo.launchBat);
+    const batName = path.basename(installInfo.launchBat);
+    const child = spawn(
+      'cmd.exe',
+      ['/d', '/s', '/c', `start "Ratel - Stable Diffusion Forge" /d "${workDir}" "${batName}"`],
+      {
+        cwd: workDir,
+        detached: true,
+        stdio: 'ignore',
+        windowsVerbatimArguments: true,
+        windowsHide: false
+      }
+    );
+    child.unref();
+    return { ok: true, forgeDir: installInfo.rootDir };
+  } catch (err) {
+    return { ok: false, error: err.message || 'Erro ao iniciar o Forge.' };
+  }
+});
+
+async function unloadOllamaModelsFromVram(ollamaHost) {
+  const { candidates } = resolveCandidateHosts(ollamaHost || DEFAULT_HOST);
+  for (const host of candidates) {
+    try {
+      const psRes = await fetchJsonWithTimeout(`${host}/api/ps`, 1800);
+      if (!psRes.ok) continue;
+      const psData = await psRes.json();
+      const running = Array.isArray(psData && psData.models) ? psData.models : [];
+      for (const rm of running) {
+        const name = rm.name || rm.model;
+        if (name) {
+          await fetch(`${host}/api/chat`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model: name, messages: [], keep_alive: 0 }),
+            signal: AbortSignal.timeout(8000)
+          }).catch(() => {});
+        }
+      }
+      return running.length;
+    } catch (_) {}
+  }
+  return 0;
+}
+
+ipcMain.on('forge:txt2img', async (event, payload) => {
+  const {
+    requestId,
+    forgeHost: customForgeHost,
+    ollamaHost: customOllamaHost,
+    prompt,
+    negativePrompt,
+    enhancePrompt = true,
+    width = 512,
+    height = 512,
+    steps = 20,
+    cfgScale = 7,
+    seed = -1
+  } = payload || {};
+
+  const { candidates } = resolveCandidateHosts(customForgeHost || DEFAULT_FORGE_HOST);
+  const ctrl = new AbortController();
+  let activeHost = candidates[0];
+  if (activeImageGens.size) {
+    if (!event.sender.isDestroyed()) event.sender.send('forge:error', { requestId, code: 'busy', message: 'Aguarde a geração atual terminar ou cancelar.' });
+    return;
+  }
+  const generation = { ctrl, phase: 'prompt', getHost: () => activeHost };
+  activeImageGens.set(requestId, generation);
+
+  const sendEvent = (channel, data) => {
+    if (!event.sender.isDestroyed()) {
+      event.sender.send(channel, { requestId, ...data });
+    }
+  };
+
+  let prepared;
+  try {
+    prepared = await require('./image-prompts').prepareImageRequest({
+      prompt, negativePrompt, forgeCandidates: candidates,
+      ollamaHost: customOllamaHost || DEFAULT_HOST, optimize: enhancePrompt !== false,
+      signal: ctrl.signal, onStatus: status => sendEvent('forge:status', status),
+      unloadTextModels: unloadOllamaModelsFromVram
+    });
+    activeHost = prepared.host;
+  } catch (err) {
+    activeImageGens.delete(requestId);
+    if (!ctrl.signal.aborted) sendEvent('forge:error', { code: err.code || 'prepare_error', message: err.message });
+    return;
+  }
+
+  if (ctrl.signal.aborted) {
+    activeImageGens.delete(requestId);
+    return;
+  }
+
+  // Etapa 2: Gerando (inicia polling de progresso e envia POST /sdapi/v1/txt2img)
+  generation.phase = 'image';
+  sendEvent('forge:status', {
+    state: 'Gerando',
+    progress: 0,
+    detail: `${prepared.optimization.method === 'ollama' ? 'Prompt detalhado pelo Qwen. ' : prepared.optimization.reason + ' '}Gerando imagem ${width}×${height} (${steps} passos)…`
+  });
+
+  const pollTimer = setInterval(async () => {
+    try {
+      const pRes = await fetchJsonWithTimeout(`${activeHost}/sdapi/v1/progress?skip_current_image=true`, 1200);
+      if (!pRes.ok) return;
+      const pData = await pRes.json();
+      if (pData && typeof pData.progress === 'number' && pData.progress > 0) {
+        const pct = Math.min(99, Math.round(pData.progress * 100));
+        const step = pData.state && pData.state.sampling_step ? pData.state.sampling_step : null;
+        const totalSteps = pData.state && pData.state.sampling_steps ? pData.state.sampling_steps : steps;
+        sendEvent('forge:status', {
+          state: 'Gerando',
+          progress: pct,
+          step,
+          totalSteps,
+          detail: step ? `Gerando · passo ${step}/${totalSteps} (${pct}%)` : `Gerando · ${pct}%`
+        });
+      }
+    } catch (_) {}
+  }, 500);
+
+  const reqBody = {
+    prompt: prepared.prompt,
+    negative_prompt: prepared.negativePrompt,
+    width: Number(width) || 512,
+    height: Number(height) || 512,
+    steps: Number(steps) || 20,
+    cfg_scale: Number(cfgScale) || 7,
+    batch_size: 1,
+    n_iter: 1,
+    seed: typeof seed === 'number' ? seed : -1
+  };
+
+  let res = null;
+  let lastErr = null;
+  for (const host of [prepared.host]) {
+    try {
+      activeHost = host;
+      res = await fetch(`${host}/sdapi/v1/txt2img`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(reqBody),
+        signal: ctrl.signal
+      });
+      break;
+    } catch (err) {
+      lastErr = err;
+      if (err && err.name === 'AbortError') break;
+    }
+  }
+
+  clearInterval(pollTimer);
+  activeImageGens.delete(requestId);
+
+  if (ctrl.signal.aborted) {
+    return;
+  }
+
+  if (!res) {
+    sendEvent('forge:error', {
+      state: 'Erro',
+      code: 'network_error',
+      message: lastErr ? lastErr.message : 'Forge desligado ou sem resposta em http://127.0.0.1:7860.'
+    });
+    return;
+  }
+
+  if (!res.ok) {
+    let errDetail = `HTTP ${res.status}`;
+    try {
+      const txt = await res.text();
+      if (txt) errDetail = txt.slice(0, 240);
+    } catch (_) {}
+    sendEvent('forge:error', {
+      state: 'Erro',
+      code: res.status === 404 ? 'api_disabled' : 'http_error',
+      status: res.status,
+      message: errDetail
+    });
+    return;
+  }
+
+  try {
+    const data = await res.json();
+    const b64 = data && Array.isArray(data.images) && data.images[0] ? data.images[0] : null;
+    if (!b64) {
+      sendEvent('forge:error', {
+        state: 'Erro',
+        code: 'empty_image',
+        message: 'O Forge concluiu a requisição mas não retornou dados de imagem.'
+      });
+      return;
+    }
+
+    const cleanB64 = b64.includes(',') ? b64.split(',')[1] : b64;
+    const outDir = path.join(app.getPath('userData'), 'generated-images');
+    if (!fs.existsSync(outDir)) {
+      fs.mkdirSync(outDir, { recursive: true });
+    }
+
+    const fileName = `ratel-sd-${Date.now()}.png`;
+    const filePath = path.join(outDir, fileName);
+    fs.writeFileSync(filePath, Buffer.from(cleanB64, 'base64'));
+
+    let resolvedSeed = reqBody.seed;
+    let resolvedModel = 'v1-5-pruned-emaonly.safetensors';
+    if (data && typeof data.info === 'string') {
+      try {
+        const infoObj = JSON.parse(data.info);
+        if (typeof infoObj.seed === 'number') resolvedSeed = infoObj.seed;
+        if (infoObj.sd_model_name) resolvedModel = infoObj.sd_model_name;
+      } catch (_) {}
+    }
+
+    // Etapa 3: Concluído (retorna caminho do arquivo, pedido, modelo e parâmetros)
+    sendEvent('forge:done', {
+      state: 'Concluído',
+      filePath,
+      fileUrl: pathToFileURL(filePath).href,
+      prompt: reqBody.prompt,
+      originalPrompt: prepared.originalPrompt,
+      optimization: prepared.optimization,
+      negativePrompt: reqBody.negative_prompt,
+      model: resolvedModel,
+      params: {
+        width: reqBody.width,
+        height: reqBody.height,
+        steps: reqBody.steps,
+        cfg_scale: reqBody.cfg_scale,
+        batch_size: 1,
+        n_iter: 1,
+        seed: resolvedSeed
+      }
+    });
+  } catch (err) {
+    sendEvent('forge:error', {
+      state: 'Erro',
+      code: 'parse_error',
+      message: err ? err.message : 'Erro ao salvar a imagem gerada.'
+    });
+  }
+});
+
+ipcMain.on('forge:abort', (_event, requestId) => {
+  const entry = activeImageGens.get(requestId);
+  if (entry) {
+    entry.ctrl.abort();
+    const host = entry.getHost();
+    if (entry.phase === 'image') fetch(`${host}/sdapi/v1/interrupt`, { method: 'POST' }).catch(() => {});
+  }
+});
+
+ipcMain.handle('forge:save-image', async (event, { sourcePath, prompt }) => {
+  if (!sourcePath || !fs.existsSync(sourcePath)) {
+    return { ok: false, error: 'O arquivo original da imagem não foi encontrado no disco.' };
+  }
+  const win = BrowserWindow.fromWebContents(event.sender) || BrowserWindow.getFocusedWindow();
+  const slug = String(prompt || 'imagem-ratel')
+    .toLowerCase()
+    .replace(/[^a-z0-9-_]+/gi, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 42) || 'imagem-ratel';
+  const options = {
+    title: 'Salvar imagem gerada',
+    buttonLabel: 'Salvar imagem',
+    defaultPath: path.join(app.getPath('pictures'), `${slug}.png`),
+    filters: [{ name: 'Imagem PNG (.png)', extensions: ['png'] }]
+  };
+  const res = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+  if (res.canceled || !res.filePath) {
+    return { ok: false, canceled: true };
+  }
+  try {
+    fs.copyFileSync(sourcePath, res.filePath);
+    return { ok: true, filePath: res.filePath };
+  } catch (err) {
+    return { ok: false, error: err.message || 'Não foi possível salvar a imagem.' };
+  }
+});
+
+// ============================================================================
+// AI Provider Manager — Camada unificada de adaptadores CLI/SDK
+// Adaptadores: ClaudeProvider, CodexProvider, QwenProvider, AntigravityProvider
+// Requisitos atendidos: RF01 a RF10 (detecção, auth, headless sem janela,
+// streaming, continuidade de sessão e cancelamento sem processos órfãos).
+// ============================================================================
+
+const activeProviderProcesses = new Map();
+require('./file-agent').registerFileAgent({ app, ipcMain, BrowserWindow, dialog, shell });
+const memoryManager = require('./memory-store').registerMemory({ app, ipcMain, BrowserWindow, dialog, shell });
+const studioManager = require('./agent-studio').registerAgentStudio({ app, ipcMain, BrowserWindow, dialog, powerMonitor,
+  checkCompute: () => {
+    if (activeImageGens.size || activeStreams.size || activeProviderProcesses.size) throw new Error('Há outra IA trabalhando no Ratel. Aguarde ou cancele essa tarefa e depois retome a missão.');
+  }
+});
+
+function killProcessTree(pid) {
+  if (!pid) return;
+  try {
+    if (process.platform === 'win32') {
+      execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, () => {});
+    } else {
+      process.kill(-pid, 'SIGKILL');
+    }
+  } catch (_) {}
+}
+
+function runCmdCapture(bin, args, timeoutMs = 4500) {
+  return new Promise((resolve) => {
+    const isWinCmd = process.platform === 'win32' && /\.(cmd|bat)$/i.test(bin);
+    const file = isWinCmd ? 'cmd.exe' : bin;
+    const finalArgs = isWinCmd ? ['/d', '/s', '/c', `"${bin}" ${args.join(' ')}`] : args;
+    execFile(
+      file,
+      finalArgs,
+      {
+        timeout: timeoutMs,
+        windowsHide: true,
+        windowsVerbatimArguments: isWinCmd
+      },
+      (err, stdout, stderr) => {
+        resolve({
+          ok: !err,
+          code: err && typeof err.code === 'number' ? err.code : 0,
+          stdout: String(stdout || '').trim(),
+          stderr: String(stderr || '').trim()
+        });
+      }
+    );
+  });
+}
+
+function getNpmBinDir() {
+  const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
+  return path.join(appData, 'npm');
+}
+
+function resolveCliBinary(name) {
+  const npmDir = getNpmBinDir();
+  const candidates =
+    process.platform === 'win32'
+      ? [
+          path.join(npmDir, `${name}.cmd`),
+          path.join(npmDir, `${name}.exe`),
+          path.join(process.env.LOCALAPPDATA || '', 'Programs', name, `${name}.exe`)
+        ]
+      : [`/usr/local/bin/${name}`, `/usr/bin/${name}`];
+
+  for (const c of candidates) {
+    if (c && fs.existsSync(c)) return c;
+  }
+  return null;
+}
+
+async function detectClaudeProvider() {
+  const bin = resolveCliBinary('claude');
+  if (!bin) {
+    return {
+      id: 'claude',
+      name: 'Claude Code',
+      installed: false,
+      authenticated: false,
+      version: null,
+      statusText: 'Não instalado (npm i -g @anthropic-ai/claude-code)',
+      authCmd: 'claude auth login',
+      installCmd: 'npm install -g @anthropic-ai/claude-code'
+    };
+  }
+
+  const [verRes, authRes] = await Promise.all([
+    runCmdCapture(bin, ['--version'], 4000),
+    runCmdCapture(bin, ['auth', 'status'], 4500)
+  ]);
+
+  const version = (verRes.stdout || verRes.stderr).split('\n')[0].trim() || 'Instalado';
+  let authenticated = false;
+  let authMethod = 'none';
+  try {
+    const parsed = JSON.parse(authRes.stdout || '{}');
+    authenticated = Boolean(parsed.loggedIn);
+    authMethod = parsed.authMethod || 'none';
+  } catch (_) {
+    authenticated = /logged\s*in.*true/i.test(authRes.stdout);
+  }
+
+  return {
+    id: 'claude',
+    name: 'Claude Code',
+    installed: true,
+    binPath: bin,
+    version,
+    authenticated,
+    authMethod,
+    statusText: authenticated
+      ? `Pronto e autenticado (${version})`
+      : `Instalado (${version}) · Requer login`,
+    authCmd: 'claude auth login'
+  };
+}
+
+async function detectCodexProvider() {
+  const bin = resolveCliBinary('codex');
+  if (!bin) {
+    return {
+      id: 'codex',
+      name: 'OpenAI Codex',
+      installed: false,
+      authenticated: false,
+      version: null,
+      statusText: 'CLI não instalada (npm i -g @openai/codex)',
+      authCmd: 'codex login',
+      installCmd: 'npm install -g @openai/codex'
+    };
+  }
+
+  const verRes = await runCmdCapture(bin, ['--version'], 4000);
+  const version = (verRes.stdout || verRes.stderr).split('\n')[0].trim() || 'Instalado';
+  const codexHome = path.join(os.homedir(), '.codex');
+  const hasAuthFile =
+    fs.existsSync(path.join(codexHome, 'auth.json')) || Boolean(process.env.OPENAI_API_KEY);
+
+  return {
+    id: 'codex',
+    name: 'OpenAI Codex',
+    installed: true,
+    binPath: bin,
+    version,
+    authenticated: hasAuthFile,
+    statusText: hasAuthFile
+      ? `Pronto e autenticado (${version})`
+      : `Instalado (${version}) · Verifique login`,
+    authCmd: 'codex login'
+  };
+}
+
+async function detectQwenProvider() {
+  const bin = resolveCliBinary('qwen');
+  if (!bin) {
+    return {
+      id: 'qwen',
+      name: 'Qwen Code',
+      installed: false,
+      authenticated: false,
+      version: null,
+      statusText: 'Não instalado',
+      authCmd: 'qwen'
+    };
+  }
+
+  const verRes = await runCmdCapture(bin, ['--version'], 4000);
+  const version = (verRes.stdout || verRes.stderr).split('\n')[0].trim() || 'Instalado';
+  const qwenDir = path.join(os.homedir(), '.qwen');
+  const hasConfig =
+    fs.existsSync(path.join(qwenDir, 'oauth_creds.json')) ||
+    fs.existsSync(path.join(qwenDir, 'settings.json')) ||
+    Boolean(process.env.OPENAI_API_KEY || process.env.DASHSCOPE_API_KEY);
+
+  return {
+    id: 'qwen',
+    name: 'Qwen Code',
+    installed: true,
+    binPath: bin,
+    version: `v${version.replace(/^v/i, '')}`,
+    authenticated: hasConfig,
+    statusText: hasConfig
+      ? `Pronto (${version})`
+      : `Instalado (v${version}) · Autentique no 1º uso`,
+    authCmd: 'qwen'
+  };
+}
+
+async function detectAntigravityProvider() {
+  const localPrograms = path.join(process.env.LOCALAPPDATA || '', 'Programs');
+  const agyCli = resolveCliBinary('agy');
+  const ideCmd = path.join(localPrograms, 'Antigravity IDE', 'bin', 'antigravity-ide.cmd');
+  const appExe = path.join(localPrograms, 'Antigravity', 'Antigravity.exe');
+
+  const hasIde = fs.existsSync(ideCmd);
+  const hasApp = fs.existsSync(appExe);
+  const installed = Boolean(agyCli || hasIde || hasApp);
+
+  let version = null;
+  if (hasIde) {
+    const verRes = await runCmdCapture(ideCmd, ['--version'], 3500);
+    version = (verRes.stdout || '').split('\n')[0].trim() || 'Instalado';
+  }
+
+  // Verifica se o SDK Python google-antigravity está instalado
+  const pyCheck = await runCmdCapture('python', ['-c', '"import google.antigravity; print(\'OK\')"'], 2500);
+  const hasPythonSdk = pyCheck.ok && pyCheck.stdout.includes('OK');
+
+  return {
+    id: 'antigravity',
+    name: 'Google Antigravity',
+    installed,
+    binPath: agyCli || (hasIde ? ideCmd : appExe),
+    hasHeadlessCli: Boolean(agyCli || hasPythonSdk),
+    hasPythonSdk,
+    version: version ? `IDE ${version}` : hasApp ? 'App 2.0' : null,
+    authenticated: installed,
+    statusText: agyCli || hasPythonSdk
+      ? `Automação pronta (${version || 'SDK/CLI'})`
+      : installed
+        ? `App instalado (${version || 'Desktop'}) · requer CLI agy ou SDK Python para modo sem janela`
+        : 'Não instalado',
+    authCmd: 'pip install google-antigravity'
+  };
+}
+
+ipcMain.handle('providers:check', async () => {
+  const [claude, codex, qwen, antigravity] = await Promise.all([
+    detectClaudeProvider(),
+    detectCodexProvider(),
+    detectQwenProvider(),
+    detectAntigravityProvider()
+  ]);
+  return {
+    providers: { claude, codex, qwen, antigravity },
+    list: [claude, codex, qwen, antigravity]
+  };
+});
+
+ipcMain.handle('providers:action', async (_event, { providerId, actionType, cwd }) => {
+  const workDir = cwd && fs.existsSync(cwd) ? cwd : os.homedir();
+  const commands = {
+    claude_auth: { title: 'Autenticar Claude Code', cmd: 'claude auth login' },
+    claude_install: { title: 'Instalar Claude Code', cmd: 'npm install -g @anthropic-ai/claude-code && claude --version' },
+    codex_auth: { title: 'Autenticar OpenAI Codex', cmd: 'codex login' },
+    codex_install: { title: 'Instalar OpenAI Codex CLI', cmd: 'npm install -g @openai/codex && codex --version' },
+    qwen_auth: { title: 'Autenticar Qwen Code', cmd: 'qwen' },
+    antigravity_sdk: { title: 'Instalar Antigravity Python SDK', cmd: 'pip install google-antigravity' }
+  };
+
+  const key = `${providerId}_${actionType}`;
+  const spec = commands[key];
+  if (!spec) {
+    return { ok: false, error: 'Ação de provedor desconhecida.' };
+  }
+
+  try {
+    const child = spawn(
+      'cmd.exe',
+      ['/d', '/s', '/c', `start "Ratel - ${spec.title}" /d "${workDir}" cmd.exe /k "${spec.cmd}"`],
+      {
+        cwd: workDir,
+        detached: true,
+        stdio: 'ignore',
+        windowsVerbatimArguments: true,
+        windowsHide: false
+      }
+    );
+    child.unref();
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err.message || 'Não foi possível iniciar a ação.' };
+  }
+});
+
+function buildContextualPrompt(messages, systemPrompt, hasSession) {
+  const valid = (messages || []).filter((m) => m && typeof m.t === 'string' && m.t.trim() && !m.err);
+  if (!valid.length) return '';
+  const lastUser = valid[valid.length - 1];
+
+  // Se o provedor já mantém sessão contínua (--resume), enviamos apenas a mensagem atual
+  if (hasSession || valid.length === 1) {
+    return systemPrompt ? `[Instruções do projeto: ${systemPrompt}]\n\n${lastUser.t}` : lastUser.t;
+  }
+
+  // Caso contrário, consolida os últimos turnos para preservar o contexto da conversa (RF09)
+  const historySlice = valid.slice(-8, -1);
+  const historyText = historySlice
+    .map((m) => `${m.r === 'u' ? 'Usuário' : 'Assistente'}: ${m.t}`)
+    .join('\n\n');
+
+  const prefix = systemPrompt ? `[Instruções do projeto: ${systemPrompt}]\n\n` : '';
+  return `${prefix}Contexto recente da conversa:\n${historyText}\n\nPedido atual do usuário:\n${lastUser.t}`;
+}
+
+ipcMain.on('providers:chat-stream', async (event, payload) => {
+  const {
+    requestId,
+    providerId,
+    subModel,
+    messages,
+    systemPrompt,
+    sessionId,
+    cwd
+  } = payload || {};
+
+  const safeSubModel = subModel ? String(subModel).trim().replace(/[^a-zA-Z0-9._:/-]/g, '') : '';
+  const workDir = cwd && fs.existsSync(cwd) ? cwd : process.cwd();
+  const sendChunk = (content, thinking = '', meta = null) => {
+    if (!event.sender.isDestroyed()) {
+      event.sender.send('providers:chat-chunk', { requestId, content, thinking, meta });
+    }
+  };
+  const sendDone = (meta = {}) => {
+    if (!event.sender.isDestroyed()) {
+      event.sender.send('providers:chat-done', { requestId, ...meta });
+    }
+  };
+  const sendError = (errObj) => {
+    if (!event.sender.isDestroyed()) {
+      event.sender.send('providers:chat-error', { requestId, ...errObj });
+    }
+  };
+
+  const promptText = buildContextualPrompt(messages, systemPrompt, Boolean(sessionId));
+  if (!promptText) {
+    sendError({ code: 'empty_prompt', message: 'Mensagem vazia.' });
+    return;
+  }
+
+  let bin = null;
+  let args = [];
+
+  if (providerId === 'claude') {
+    const info = await detectClaudeProvider();
+    if (!info.installed) {
+      sendError({
+        code: 'not_installed',
+        providerId: 'claude',
+        message: 'O Claude Code não está instalado neste computador.',
+        actionLabel: 'Instalar Claude Code',
+        actionType: 'install'
+      });
+      return;
+    }
+    if (!info.authenticated) {
+      sendError({
+        code: 'not_authenticated',
+        providerId: 'claude',
+        message:
+          'O Claude Code está instalado (' +
+          info.version +
+          '), mas sua conta ainda não está autenticada neste computador.\n\nComo resolver: clique em "Autenticar Claude Code" abaixo para entrar com sua assinatura oficial e depois envie a mensagem novamente.',
+        actionLabel: 'Autenticar Claude Code',
+        actionType: 'auth'
+      });
+      return;
+    }
+    bin = info.binPath;
+    args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages'];
+    if (safeSubModel) {
+      args.push('--model', safeSubModel);
+    }
+    if (sessionId) {
+      args.push('--resume', sessionId);
+    }
+    if (systemPrompt && systemPrompt.trim()) {
+      args.push('--append-system-prompt', systemPrompt.trim());
+    }
+  } else if (providerId === 'codex') {
+    const info = await detectCodexProvider();
+    if (!info.installed) {
+      sendError({
+        code: 'not_installed',
+        providerId: 'codex',
+        message:
+          'A CLI oficial do OpenAI Codex ainda não está instalada neste computador.\n\nComo resolver: clique em "Instalar OpenAI Codex" abaixo (executa npm install -g @openai/codex) ou selecione outro provedor.',
+        actionLabel: 'Instalar OpenAI Codex',
+        actionType: 'install'
+      });
+      return;
+    }
+    bin = info.binPath;
+    args = ['exec'];
+    if (safeSubModel) {
+      args.push('-m', safeSubModel);
+    }
+  } else if (providerId === 'qwen') {
+    const info = await detectQwenProvider();
+    if (!info.installed) {
+      sendError({
+        code: 'not_installed',
+        providerId: 'qwen',
+        message: 'O Qwen Code CLI não foi encontrado neste computador.'
+      });
+      return;
+    }
+    bin = info.binPath;
+    args = ['-p', '', '--output-format', 'stream-json', '--include-partial-messages'];
+    if (safeSubModel) {
+      args.push('-m', safeSubModel);
+    }
+    if (sessionId) {
+      args.push('--resume', sessionId);
+    }
+  } else if (providerId === 'antigravity') {
+    const info = await detectAntigravityProvider();
+    if (!info.hasHeadlessCli) {
+      sendError({
+        code: 'headless_unavailable',
+        providerId: 'antigravity',
+        message:
+          'O aplicativo Google Antigravity Desktop (' +
+          (info.version || '2.0') +
+          ') foi detectado neste computador, mas a execução silenciosa sem janela gráfica exige o Antigravity Python SDK (google-antigravity) ou a CLI agy no PATH.\n\nComo resolver: clique em "Instalar Antigravity SDK" abaixo ou use o Claude Code / Ollama.',
+        actionLabel: 'Instalar Antigravity SDK',
+        actionType: 'sdk'
+      });
+      return;
+    }
+    if (info.hasPythonSdk) {
+      bin = 'python';
+      const pyScript = [
+        'import asyncio, sys, os',
+        'from google.antigravity import Agent, LocalAgentConfig',
+        'async def main():',
+        '    prompt = sys.stdin.read()',
+        '    async with Agent(LocalAgentConfig()) as agent:',
+        '        resp = await agent.chat(prompt)',
+        '        async for tok in resp:',
+        '            sys.stdout.write(tok)',
+        '            sys.stdout.flush()',
+        'asyncio.run(main())'
+      ].join('\n');
+      args = ['-c', pyScript];
+    } else {
+      bin = info.binPath;
+      args = safeSubModel ? ['--model', safeSubModel] : [];
+    }
+  } else {
+    sendError({ code: 'unknown_provider', message: `Provedor desconhecido: ${providerId}` });
+    return;
+  }
+
+  try {
+    // Executa o processo em segundo plano SEM abrir janela (RF04: windowsHide: true)
+    const isWinCmd = process.platform === 'win32' && /\.(cmd|bat)$/i.test(bin);
+    const child = isWinCmd
+      ? spawn('cmd.exe', ['/d', '/s', '/c', bin, ...args], {
+          cwd: workDir,
+          windowsHide: true,
+          stdio: ['pipe', 'pipe', 'pipe']
+        })
+      : spawn(bin, args, {
+          cwd: workDir,
+          windowsHide: true,
+          stdio: ['pipe', 'pipe', 'pipe']
+        });
+
+    activeProviderProcesses.set(requestId, child);
+
+    // Envia o prompt via stdin para evitar problemas de escape de aspas no Windows
+    if (child.stdin) {
+      child.stdin.write(promptText, 'utf-8');
+      child.stdin.end();
+    }
+
+    let stdoutBuf = '';
+    let stderrText = '';
+    let detectedSessionId = sessionId || null;
+    let quotaInfo = null;
+    let promptTokens = 0;
+    let completionTokens = 0;
+    let lastPartialText = '';
+    let receivedAnyStreamDelta = false;
+
+    child.stdout.on('data', (chunk) => {
+      const str = chunk.toString('utf-8');
+      if (providerId === 'claude' || providerId === 'qwen') {
+        stdoutBuf += str;
+        const lines = stdoutBuf.split(/\r?\n/);
+        stdoutBuf = lines.pop() || '';
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed) continue;
+          try {
+            const evt = JSON.parse(trimmed);
+            if (evt.session_id) detectedSessionId = evt.session_id;
+            const u = evt.usage || (evt.message && evt.message.usage);
+            if (u) {
+              if (typeof u.input_tokens === 'number') {
+                promptTokens =
+                  u.input_tokens + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
+              }
+              if (typeof u.output_tokens === 'number') {
+                completionTokens = u.output_tokens;
+              }
+            }
+
+            // Eventos de delta em streaming (Claude Code / Qwen Code stream-json)
+            if (evt.type === 'stream_event' && evt.event && evt.event.delta) {
+              const d = evt.event.delta;
+              if (d.type === 'text_delta' && d.text) {
+                receivedAnyStreamDelta = true;
+                sendChunk(d.text, '');
+              } else if (d.type === 'thinking_delta' && d.thinking) {
+                receivedAnyStreamDelta = true;
+                sendChunk('', d.thinking);
+              }
+            } else if (evt.type === 'assistant' && evt.message && Array.isArray(evt.message.content)) {
+              const textParts = evt.message.content
+                .filter((c) => c.type === 'text' && c.text)
+                .map((c) => c.text)
+                .join('');
+              if (textParts && !receivedAnyStreamDelta) {
+                const delta = textParts.startsWith(lastPartialText)
+                  ? textParts.slice(lastPartialText.length)
+                  : textParts;
+                lastPartialText = textParts;
+                if (delta) sendChunk(delta, '');
+              }
+            } else if (evt.type === 'result') {
+              if (typeof evt.result === 'string' && evt.result && !receivedAnyStreamDelta && !lastPartialText) {
+                sendChunk(evt.result, '');
+              }
+              if (evt.total_cost_usd) {
+                quotaInfo = `$${Number(evt.total_cost_usd).toFixed(4)}`;
+              }
+            }
+          } catch (_) {
+            // Linha texto comum fora de JSON
+            sendChunk(trimmed + '\n', '');
+          }
+        }
+      } else {
+        sendChunk(str, '');
+      }
+    });
+
+    child.stderr.on('data', (chunk) => {
+      stderrText += chunk.toString('utf-8');
+    });
+
+    child.on('close', (code) => {
+      activeProviderProcesses.delete(requestId);
+      if (stdoutBuf.trim()) {
+        try {
+          const evt = JSON.parse(stdoutBuf.trim());
+          if (evt.result && !receivedAnyStreamDelta && !lastPartialText) {
+            sendChunk(String(evt.result), '');
+          }
+        } catch (_) {
+          if (providerId !== 'claude' && providerId !== 'qwen') {
+            sendChunk(stdoutBuf, '');
+          }
+        }
+      }
+
+      if (code !== 0 && !receivedAnyStreamDelta && !lastPartialText) {
+        const cleanErr = stderrText.trim() || `O processo encerrou com código ${code}.`;
+        const isAuthErr = /auth|login|unauthorized|401|api key|credential/i.test(cleanErr);
+        sendError({
+          code: isAuthErr ? 'not_authenticated' : 'process_error',
+          providerId,
+          message: cleanErr,
+          actionLabel: isAuthErr ? `Autenticar ${providerId}` : null,
+          actionType: isAuthErr ? 'auth' : null
+        });
+        return;
+      }
+
+      sendDone({
+        sessionId: detectedSessionId,
+        quotaInfo,
+        promptTokens,
+        completionTokens,
+        totalTokens: promptTokens + completionTokens
+      });
+    });
+
+    child.on('error', (err) => {
+      activeProviderProcesses.delete(requestId);
+      sendError({
+        code: 'spawn_error',
+        providerId,
+        message: err ? err.message : 'Erro ao executar o processo do provedor.'
+      });
+    });
+  } catch (err) {
+    activeProviderProcesses.delete(requestId);
+    sendError({
+      code: 'spawn_error',
+      providerId,
+      message: err ? err.message : 'Falha ao iniciar o adaptador.'
+    });
+  }
+});
+
+ipcMain.on('providers:chat-abort', (_event, requestId) => {
+  if (requestId) {
+    const child = activeProviderProcesses.get(requestId);
+    if (child && child.pid) {
+      killProcessTree(child.pid);
+    }
+    activeProviderProcesses.delete(requestId);
+  } else {
+    for (const [id, child] of activeProviderProcesses.entries()) {
+      if (child && child.pid) killProcessTree(child.pid);
+      activeProviderProcesses.delete(id);
+    }
+  }
+});
+
+function windowColors(advanced, theme) {
+  return advanced
+    ? { color: '#050507', symbolColor: '#FF4056', height: 44 }
+    : { color: theme === 'light' ? '#EFEDE8' : '#14110F', symbolColor: theme === 'light' ? '#14110F' : '#E8E6E1', height: 44 };
+}
+
+function applyWindowAppearance(win, updateIcon = false) {
+  if (!win) return;
+  const colors = windowColors(win.ratelAdvancedMode, win.ratelTheme);
+  try { win.setTitleBarOverlay(colors); } catch (_) {}
+  try { win.setBackgroundColor(colors.color); } catch (_) {}
+  if (updateIcon) {
+    const iconPath = ensureAppIcon(win.ratelAdvancedMode);
+    if (iconPath) {
+      try { win.setIcon(iconPath); } catch (_) {}
+      // Update the app's existing shortcut; Windows may cache pinned shortcut icons.
+      const shortcut = path.join(__dirname, 'Ratel.lnk');
+      if (process.platform === 'win32' && fs.existsSync(shortcut)) {
+        try { shell.writeShortcutLink(shortcut, 'update', { icon: iconPath, iconIndex: 0 }); } catch (_) {}
+      }
+    }
+  }
+}
+
+ipcMain.on('window:set-theme', (event, theme) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (!win) return;
+  win.ratelTheme = theme === 'light' ? 'light' : 'dark';
+  applyWindowAppearance(win);
+});
+
+ipcMain.on('window:set-mode', (event, advanced) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (!win) return;
+  win.ratelAdvancedMode = advanced === true;
+  if (!win.ratelAdvancedMode) studioManager.pause('Modo Dark desativado. Missão pausada e progresso salvo.');
+  applyWindowAppearance(win, true);
+});
+
+let mainWindow = null;
+
+const gotTheLock = app.requestSingleInstanceLock();
+if (!gotTheLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+  });
+}
+
+function createWindow() {
+  if (process.platform === 'win32') {
+    app.setAppUserModelId('com.ratel.desktop');
+  }
+  let savedAppearance = {};
+  try { savedAppearance = JSON.parse(fs.readFileSync(getStateFilePath(), 'utf8')) || {}; } catch (_) {}
+  const advanced = savedAppearance.advancedMode === true;
+  const theme = savedAppearance.theme === 'light' ? 'light' : 'dark';
+  const colors = windowColors(advanced, theme);
+  const iconPath = ensureAppIcon(advanced);
+
+  const win = new BrowserWindow({
+    width: 1140,
+    height: 780,
+    minWidth: 420,
+    minHeight: 540,
+    title: 'Ratel',
+    icon: iconPath || undefined,
+    backgroundColor: colors.color,
+    titleBarStyle: 'hidden',
+    titleBarOverlay: colors,
+    autoHideMenuBar: true,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  });
+
+  mainWindow = win;
+  win.ratelAdvancedMode = advanced;
+  win.ratelTheme = theme;
+
+  win.on('closed', () => {
+    studioManager.close();
+    if (mainWindow === win) mainWindow = null;
+  });
+
+  win.setMenuBarVisibility(false);
+  win.loadFile(path.join(__dirname, 'index.html'));
+
+  win.once('ready-to-show', () => {
+    win.show();
+  });
+}
+
+app.whenReady().then(async () => {
+  if (!gotTheLock) return;
+  try { await memoryManager.start(); } catch (err) { console.error('Sincronização do cofre:', err.message); }
+  createWindow();
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on('window-all-closed', () => {
+  for (const [id, child] of activeProviderProcesses.entries()) {
+    if (child && child.pid) killProcessTree(child.pid);
+    activeProviderProcesses.delete(id);
+  }
+  if (process.platform !== 'darwin') {
+    app.quit();
+  }
+});

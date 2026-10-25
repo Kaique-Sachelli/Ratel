@@ -1,0 +1,21 @@
+{
+  "name": "ratel",
+  "productName": "Ratel",
+  "version": "0.1.0",
+  "description": "Ratel — Aplicativo desktop para conversar com várias IAs e lançar ferramentas via Ollama",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "keywords": [
+    "ollama",
+    "ai",
+    "chat",
+    "ratel",
+    "desktop"
+  ],
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^35.0.0"
+  }
+}
