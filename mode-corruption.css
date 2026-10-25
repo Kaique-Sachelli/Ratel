@@ -1,0 +1,24 @@
+/* A slow, reversible corruption reveal. Only manual mode changes animate. */
+:root[data-mode-corrupting]::view-transition-group(root),
+:root[data-mode-corrupting]::view-transition-old(root),
+:root[data-mode-corrupting]::view-transition-new(root){
+  animation:none;mix-blend-mode:normal;
+}
+:root[data-mode-corrupting]::view-transition-image-pair(root){
+  isolation:isolate;
+  background:repeating-linear-gradient(108deg,#ff4056 0 5px,#9e1738 5px 7px);
+}
+:root[data-mode-corrupting]::view-transition-old(root){z-index:1;opacity:1}
+:root[data-mode-corrupting]::view-transition-new(root){z-index:2;opacity:1}
+:root[data-mode-corrupting="leave"]::view-transition-old(root){z-index:2}
+:root[data-mode-corrupting="leave"]::view-transition-new(root){z-index:1}
+:root[data-mode-corrupting] body,:root[data-mode-corrupting] #app *{transition:none!important}
+:root[data-mode-corrupting] #app{pointer-events:none;user-select:none}
+#ratel-mode-snapshot{position:fixed;inset:0;z-index:2147483500;overflow:hidden;pointer-events:none;font:15px/1.55 Manrope,system-ui,sans-serif}
+#ratel-mode-snapshot>.app{height:100%;width:100%}
+#ratel-mode-snapshot .agent-studio:not([hidden]){display:flex!important}
+#ratel-mode-snapshot *{animation-play-state:paused!important;transition:none!important}
+.mode-corruption-edge{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2147483501;overflow:hidden}
+.mode-corruption-edge path{fill:none;stroke:#ff4056;stroke-width:4;stroke-linejoin:round;filter:drop-shadow(0 0 6px #ff204a88)}
+.mode-corruption-announcer{position:fixed;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;pointer-events:none}
+@media(prefers-reduced-motion:reduce){.mode-corruption-edge{display:none}}

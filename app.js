@@ -2193,14 +2193,22 @@ const A = {
   },
   advancedmode: () => {
     if (busy) { toast('Aguarde ou cancele a resposta atual antes de trocar de modo.'); return; }
-    if (!S.advancedMode && !ProviderManager.isAgentModel(model())) S.lastStandardModel = model();
-    S.advancedMode = !S.advancedMode;
-    normalizeModeModels();
-    ['#menu', '#menu-b', '#menu-submodel', '#ov'].forEach(id => { if ($(id)) $(id).hidden = true; });
-    save();
-    renderAll();
-    refreshOllama(false);
-    toast(S.advancedMode ? 'Modo Dark ativo. Agentes locais e ferramentas avançadas liberados.' : 'Modo padrão ativo.');
+    if (window.RatelModeTransition?.active) return;
+    const toDark = !S.advancedMode;
+    const commit = () => {
+      if (!S.advancedMode && !ProviderManager.isAgentModel(model())) S.lastStandardModel = model();
+      S.advancedMode = toDark;
+      normalizeModeModels();
+      ['#menu', '#menu-b', '#menu-submodel', '#ov'].forEach(id => { if ($(id)) $(id).hidden = true; });
+      save();
+      renderAll();
+    };
+    const onFinish = () => {
+      refreshOllama(false);
+      toast(S.advancedMode ? 'Modo Dark ativo. Agentes locais e ferramentas avançadas liberados.' : 'Modo padrão restaurado.');
+    };
+    if (window.RatelModeTransition) window.RatelModeTransition.run({toDark,origin:$('#mode-switch'),commit,onFinish});
+    else { commit(); onFinish(); }
   },
   side: () => {
     S.closed = !S.closed;
