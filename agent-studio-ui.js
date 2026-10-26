@@ -11,6 +11,7 @@
   let loaded=false, loadedId=null, drafting=false, filter='all', feedLimit=150, feedKey='', resultsKey='', noticeTimer, snapshotAt=Date.now();
   let formBusy=false, chatBusy=false;
   function notice(message) {
+    if (window.RatelNotifications) return window.RatelNotifications.show({message,title:'Central do Agente'});
     el('as-notice').textContent=message;el('as-notice').hidden=false;
     clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>{el('as-notice').hidden=true;},8000);
   }
@@ -92,9 +93,11 @@
   }
   function renderResults(m) {
     const selected=el('as-filter').value;
-    const candidates=(m?.opportunities||[]).filter(o=>(!m?.research||o.verification?.kind==='opportunity')&&(selected==='all'||o.status===selected));
+    const candidates=(m?.opportunities||[]).filter(o=>(!m?.research||o.verification?.kind==='opportunity')&&(selected==='all'?o.status!=='dismissed':o.status===selected));
     const key=JSON.stringify([m?.id,selected,candidates]);if(key===resultsKey)return;resultsKey=key;
-    const list=el('as-results');list.replaceChildren();
+    const list=el('as-results');list.replaceChildren();list.classList.add('as-board');
+    const columns={};const stages={new:'Analisar',saved:'Candidatar',applied:'Candidatado',completed:'Concluído',dismissed:'Descartadas'};
+    for(const [id,label] of Object.entries(stages)){if(selected!=='all'&&selected!==id)continue;if(id==='dismissed'&&selected==='all')continue;const col=document.createElement('section');col.className='as-board-column';const heading=document.createElement('h4');heading.textContent=label+' · '+candidates.filter(o=>o.status===id).length;col.append(heading);columns[id]=col;list.append(col);}
     if(!candidates.length){const empty=document.createElement('div');empty.className='as-empty';empty.textContent='Nenhum link neste filtro. Os resultados de busca aparecerão aqui, com fonte e análise.';list.append(empty);return;}
     for(const item of candidates) {
       const card=document.createElement('article');card.className='as-result';card.dataset.status=item.status;
@@ -105,9 +108,14 @@
       const snippet=document.createElement('p');snippet.textContent=item.snippet;
       card.append(title,source,snippet);
       if(item.verification){const facts=document.createElement('p');facts.className='as-result-facts';facts.textContent=[item.verification.company,item.verification.budget?'Valor publicado: '+item.verification.budget:'Valor não informado',item.verification.reason].filter(Boolean).join(' · ');card.append(facts);}
+      if(item.verification?.requirements){const req=document.createElement('p');req.textContent='Requisitos publicados: '+item.verification.requirements;card.append(req);}
       if(item.assessment){const analysis=document.createElement('p');analysis.className='as-assessment';analysis.textContent=item.assessment;card.append(analysis);}
       const footer=document.createElement('div');footer.className='as-result-footer';
-      footer.append(button('Abrir fonte','source',item.id),button(item.status==='saved'?'Desmarcar':'Selecionar','save-result',item.id),button(item.status==='dismissed'?'Reavaliar':'Descartar','dismiss-result',item.id));card.append(footer);list.append(card);
+      footer.append(button('Abrir fonte','source',item.id));
+      const select=document.createElement('select');select.setAttribute('aria-label','Etapa: '+item.title);
+      for(const [value,label] of Object.entries(stages)){const option=document.createElement('option');option.value=value;option.textContent=label;select.append(option);}select.value=item.status;
+      select.onchange=async()=>{select.disabled=true;try{await action('studioMark',item.id,select.value);}catch(e){notice(e.message);select.value=item.status;}finally{select.disabled=false;}};
+      footer.append(select);card.append(footer);(columns[item.status]||list).append(card);
     }
   }
   function renderLedger(m) {
@@ -168,6 +176,9 @@
     el('as-history').replaceChildren(...all.map(item=>{const option=document.createElement('option');option.value=item.id;option.textContent=item.config.objective.slice(0,38);return option;}));
     if(!all.length){const option=document.createElement('option');option.textContent='Missões salvas';option.value='';el('as-history').append(option);}
     if(m)el('as-history').value=m.id;
+    const plan=el('as-plan');plan.replaceChildren();const ol=document.createElement('ol');ol.className='rt-plan';
+    for(const step of m?.plan||[]){const li=document.createElement('li');li.className='rt-step';li.dataset.state=step.status;const dot=document.createElement('span');dot.textContent=step.status==='done'?'✓':step.status==='active'?'●':'○';const label=document.createElement('span');label.textContent=step.label;li.append(dot,label);ol.append(li);}plan.append(ol);
+    el('as-plan-status').textContent=m?(m.status==='paused'?'Pausada · Retomar continua da etapa salva.':m.status==='error'?'Etapa interrompida: '+m.lastError:m.progress?.label||labels[m.status]):'Salve uma missão para ver as etapas.';
     renderFeed(m);renderResults(m);renderLedger(m);renderSources(m);updateTime();loadedId=m?.id||null;
   }
   async function sendChat() {

@@ -19,7 +19,7 @@ const definitions = [
   ), required, additionalProperties: false }
 } }));
 
-async function createFileTools({ root, backupDir, approve, trash, signal }) {
+async function createFileTools({ root, backupDir, approve, trash, signal, journal, beforeTool }) {
   const base = await fs.realpath(root);
   if (!(await fs.stat(base)).isDirectory()) throw new Error('Selecione uma pasta válida.');
   const checkAbort = () => { if (signal) signal.throwIfAborted(); };
@@ -79,6 +79,7 @@ async function createFileTools({ root, backupDir, approve, trash, signal }) {
   async function execute(name, args) {
     if (!definitions.some(d => d.function.name === name)) throw new Error('Ferramenta desconhecida.');
     if (!args || typeof args !== 'object') throw new Error('Argumentos inválidos.');
+    if (beforeTool) await beforeTool(name, args);
     const target = await resolve(args.path, name === 'list_directory' || name === 'read_file');
     if (name === 'list_directory') {
       const entries = (await fs.readdir(target, { withFileTypes: true })).sort((a,b) => a.name.localeCompare(b.name));
@@ -98,6 +99,7 @@ async function createFileTools({ root, backupDir, approve, trash, signal }) {
       await confirm(hadFile ? 'Substituir arquivo' : 'Criar arquivo', { path: target, before: previous, after: args.content });
       await resolve(args.path);
       if ((await exists(target)) !== hadFile || (hadFile && (await textFile(target)) !== previous)) throw new Error('O arquivo mudou durante a confirmação. Releia antes de editar.');
+      const historyId = journal?.begin({operation:name,root:base,path:target,before:previous,after:args.content});
       const saved = hadFile ? await backup(target) : null;
       const temp = path.join(path.dirname(target), `.ratel-${crypto.randomUUID()}.tmp`);
       try {
@@ -107,6 +109,7 @@ async function createFileTools({ root, backupDir, approve, trash, signal }) {
         if (hadFile) await fs.rename(temp, target);
         else { await fs.copyFile(temp, target, fs.constants.COPYFILE_EXCL); }
       } finally { await fs.unlink(temp).catch(() => {}); }
+      if (historyId) await journal.complete(historyId,{backup:saved});
       return { ok: true, path: target, backup: saved };
     }
     if (name === 'create_directory') {
@@ -114,7 +117,9 @@ async function createFileTools({ root, backupDir, approve, trash, signal }) {
       await confirm('Criar pasta', { path: target });
       await resolve(args.path);
       checkAbort();
-      await fs.mkdir(target); // Cria apenas a pasta solicitada, não uma árvore implícita.
+      const historyId = journal?.begin({operation:name,root:base,path:target});
+      await fs.mkdir(target);
+      if (historyId) await journal.complete(historyId,{}); // Cria apenas a pasta solicitada, não uma árvore implícita.
       return { ok: true, path: target };
     }
     if (name === 'move_path') {
@@ -126,7 +131,9 @@ async function createFileTools({ root, backupDir, approve, trash, signal }) {
       await resolve(args.destination);
       if (await exists(destination)) throw new Error('O destino passou a existir.');
       checkAbort();
+      const historyId = journal?.begin({operation:name,root:base,path:target,destination});
       await fs.rename(target, destination);
+      if (historyId) await journal.complete(historyId,{});
       return { ok: true, path: target, destination };
     }
     if (name === 'trash_path') {
@@ -135,7 +142,9 @@ async function createFileTools({ root, backupDir, approve, trash, signal }) {
       await confirm('Enviar para a Lixeira', { path: target });
       await resolve(args.path);
       checkAbort();
+      const historyId = journal?.begin({operation:name,root:base,path:target});
       await trash(target);
+      if (historyId) await journal.complete(historyId,{});
       return { ok: true, path: target, action: 'Enviado para a Lixeira' };
     }
   }

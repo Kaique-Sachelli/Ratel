@@ -9,6 +9,8 @@
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="agent-studio.css">
   <link rel="stylesheet" href="mode-corruption.css">
+  <link rel="stylesheet" href="system-notifications.css">
+  <link rel="stylesheet" href="productivity.css">
 </head>
 <body>
   <div class="app" id="app">
@@ -19,6 +21,7 @@
         Nova conversa
       </button>
       <input id="q" class="sr" type="search" placeholder="Buscar conversas" aria-label="Buscar conversas">
+      <button class="ghost" type="button" id="productivity-open">Ferramentas do Ratel <small>Ctrl+K</small></button>
       <button class="ghost memory-nav" type="button" data-memory="open">Memórias</button>
       <button class="mode-switch" id="mode-switch" type="button" data-act="advancedmode" aria-pressed="false" title="Ativar visual preto e vermelho e ferramentas avançadas">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 2 4 14h7l-.5 8L20 10h-7z"/></svg>
@@ -187,7 +190,7 @@
               <p class="as-hint">Salvar inicia uma nova missão com os campos acima. Retomar continua a missão já salva.</p>
             </form>
           </section>
-          <section class="as-results-panel"><div class="as-section-heading"><h3>Radar de oportunidades</h3><select id="as-filter" aria-label="Filtrar oportunidades"><option value="all">Todas</option><option value="saved">Selecionadas</option><option value="new">Para avaliar</option><option value="dismissed">Descartadas</option></select></div><div id="as-results" class="as-results"><div class="as-empty">Os links encontrados aparecerão aqui, com fonte e análise. Nenhuma oportunidade é inventada para preencher este painel.</div></div></section>
+          <section class="as-plan-panel"><h3>Plano da missão</h3><p id="as-plan-status">Salve uma missão para ver as etapas.</p><div id="as-plan"></div></section><section class="as-results-panel"><div class="as-section-heading"><h3>Radar de oportunidades</h3><select id="as-filter" aria-label="Filtrar oportunidades"><option value="all">Todas</option><option value="saved">Candidatar</option><option value="applied">Candidatado</option><option value="completed">Concluído</option><option value="new">Analisar</option><option value="dismissed">Descartadas</option></select></div><div id="as-results" class="as-results"><div class="as-empty">Os links encontrados aparecerão aqui, com fonte e análise. Nenhuma oportunidade é inventada para preencher este painel.</div></div></section>
           <details class="as-research-sources"><summary id="as-sources-title">Fontes examinadas e descartes</summary><div id="as-sources-list"></div></details><details class="as-finance"><summary>Receitas e despesas <span>Registro manual</span></summary><div class="as-finance-stats"><div>Receitas<strong id="as-income">R$ 0,00</strong></div><div>Despesas<strong id="as-expenses">R$ 0,00</strong></div><div>Saldo registrado<strong id="as-balance">R$ 0,00</strong></div></div><p>Sem conexão com banco ou carteira. Registre apenas valores reais; ao atingir o teto de despesas, a busca pausa.</p><form id="as-ledger-form"><select id="as-ledger-type" aria-label="Tipo de lançamento"><option value="income">Receita</option><option value="expense">Despesa</option></select><input id="as-ledger-value" type="number" min="0.01" step="0.01" placeholder="R$" aria-label="Valor" required><input id="as-ledger-note" maxlength="300" placeholder="Descrição do lançamento" aria-label="Descrição do lançamento" required><button type="submit" class="ghost" id="as-ledger-add" disabled>Registrar</button></form><div id="as-ledger-list"></div></details>
         </section>
         <section class="as-chat" aria-label="Chat e atividade do agente"><div class="as-chat-heading"><div><span class="as-eyebrow">CANAL DIRETO</span><h2>Converse com o agente</h2></div><span class="as-chat-indicator" aria-hidden="true"></span></div><div class="as-chat-tabs" role="group" aria-label="Filtrar canal"><button type="button" class="on" data-studio-filter="all" aria-pressed="true">Tudo</button><button type="button" data-studio-filter="chat" aria-pressed="false">Conversa</button><button type="button" data-studio-filter="log" aria-pressed="false">Atividade</button></div><div class="as-feed" id="as-feed" role="log" aria-label="Conversa e atividade" aria-live="polite"><div class="as-chat-welcome"><span aria-hidden="true">◈</span><strong>Vamos construir seu próximo passo.</strong><p>Defina uma missão. Aqui você acompanha as consultas, recebe análises e conversa com o agente.</p></div></div><div class="as-stream" id="as-stream" hidden aria-label="Resposta em andamento"></div><div class="as-live-feedback" id="as-live-feedback" role="status" aria-live="polite" hidden><span class="as-dots" aria-hidden="true"><i></i><i></i><i></i></span><div><strong id="as-live-feedback-label">Preparando resposta…</strong><small id="as-live-feedback-time">0 s</small></div><button type="button" data-studio="pause" title="Interromper a tarefa">Parar</button></div><div class="as-quick-actions"><button type="button" data-studio="proposal">Rascunhar proposta</button><button type="button" data-studio="product">Planejar produto</button></div><form class="as-chat-form" id="as-chat-form"><textarea id="as-chat-input" rows="2" maxlength="2500" placeholder="Pergunte, ajuste a direção ou peça um rascunho…" aria-label="Mensagem para o agente"></textarea><button type="submit" class="as-primary" id="as-chat-send" aria-label="Enviar mensagem ao agente" disabled>↑</button></form><p class="as-chat-note" id="as-chat-note">Conversar pausa a busca. Você escolhe quando retomar.</p></section>
@@ -294,15 +297,17 @@
         <small class="mu memory-path" id="memory-path"></small>
       </section>
     </div>
-    <div class="toast" id="toast" role="status"></div>
+    <div class="toast-stack" id="toast" role="region" aria-label="Avisos do sistema" aria-live="polite"></div>
   </div>
 
   <script src="ollama.js"></script>
   <script src="forge.js"></script>
   <script src="providers.js"></script>
   <script src="mode-corruption.js"></script>
+  <script src="system-notifications.js"></script>
   <script src="app.js"></script>
   <script src="memory-ui.js"></script>
   <script src="agent-studio-ui.js"></script>
+  <script src="productivity-ui.js"></script>
 </body>
 </html>

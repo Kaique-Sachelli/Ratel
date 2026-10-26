@@ -622,6 +622,7 @@ ipcMain.handle('dialog:pick-files', async (event) => {
 });
 
 ipcMain.handle('ollama:launch', async (_event, payload) => {
+  if (!productivityManager.get().data.launchEnabled) return {ok:false,error:'Lançamento de ferramentas desativado nas permissões do Ratel.'};
   const { toolId, toolName, model, cwd } = payload || {};
   if (!toolId || !model) {
     return { ok: false, error: 'Escolha uma ferramenta e um modelo antes de lançar.' };
@@ -1422,7 +1423,8 @@ ipcMain.handle('forge:save-image', async (event, { sourcePath, prompt }) => {
 // ============================================================================
 
 const activeProviderProcesses = new Map();
-require('./file-agent').registerFileAgent({ app, ipcMain, BrowserWindow, dialog, shell });
+const productivityManager = require('./productivity-store').registerProductivity({ app, ipcMain, BrowserWindow, dialog, shell });
+require('./file-agent').registerFileAgent({ app, ipcMain, BrowserWindow, dialog, shell, productivity: productivityManager });
 const memoryManager = require('./memory-store').registerMemory({ app, ipcMain, BrowserWindow, dialog, shell });
 const studioManager = require('./agent-studio').registerAgentStudio({ app, ipcMain, BrowserWindow, dialog, powerMonitor,
   checkCompute: () => {

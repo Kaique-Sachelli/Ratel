@@ -44,6 +44,7 @@ class MemoryStore {
     const existing = new Map(this.data.entries.map(m => [m.id, m]));
     for (const chat of chats) {
       if (!chat || typeof chat.id !== 'string' || !Array.isArray(chat.msgs)) continue;
+      if ((this.data.excludedChats||[]).includes(chat.id)) continue;
       const live = new Set();
       for (let i = 0; i < chat.msgs.length; i++) {
         const user = chat.msgs[i];
@@ -63,7 +64,7 @@ class MemoryStore {
         const title = clean(chat.title || 'Conversa');
         if (!previous || previous.summary !== summary || previous.title !== title) {
           const now = new Date().toISOString();
-          existing.set(id, { id, chatId: chat.id, sourceIndex: i, title, summary, createdAt: previous?.createdAt || now, updatedAt: now });
+          existing.set(id, { pinned:previous?.pinned||false, id, chatId: chat.id, sourceIndex: i, title, summary, createdAt: previous?.createdAt || now, updatedAt: now });
           changed = true;
         }
       }
@@ -76,9 +77,25 @@ class MemoryStore {
   }
   list(query = '', page = 0) {
     const q = normalize(query.trim());
-    const all = this.data.entries.filter(m => !q || normalize(`${m.title} ${m.summary} ${this.sources.get(m.id)?.user || ''} ${this.sources.get(m.id)?.answer || ''}`).includes(q)).sort((a,b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+    const all = this.data.entries.filter(m => !q || normalize(`${m.title} ${m.summary} ${this.sources.get(m.id)?.user || ''} ${this.sources.get(m.id)?.answer || ''}`).includes(q)).sort((a,b) => Number(!!b.pinned)-Number(!!a.pinned) || b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
     const offset = Math.max(0, Math.floor(Number(page) || 0)) * 40;
     return { entries: all.slice(offset, offset + 40), total: this.data.entries.length, matched: all.length, page: offset / 40, enabled: this.data.enabled !== false, path: this.file };
+  }
+  update({id,summary,pinned}) {
+    const entry=this.data.entries.find(m=>m.id===id);if(!entry)throw Error('Memória não encontrada.');
+    if(summary!==undefined){if(typeof summary!=='string'||!summary.trim()||summary.length>4000)throw Error('Escreva um resumo entre 1 e 4.000 caracteres.');entry.summary=summary.trim();entry.manual=true;this.sources.delete(id);}
+    if(pinned!==undefined)entry.pinned=!!pinned;
+    entry.updatedAt=new Date().toISOString();this.persist();return entry;
+  }
+  setChatPolicy(chatId,excluded) {
+    if(typeof chatId!=='string'||!chatId)throw Error('Conversa inválida.');
+    const set=new Set(this.data.excludedChats||[]);
+    if(excluded){
+      set.add(chatId);
+      for(const m of this.data.entries.filter(x=>x.chatId===chatId)){this.sources.delete(m.id);if(!this.data.deleted.includes(m.id))this.data.deleted.push(m.id);}
+      this.data.entries=this.data.entries.filter(x=>x.chatId!==chatId);
+    }else set.delete(chatId);
+    this.data.excludedChats=[...set];this.persist();
   }
   remove(id) {
     if (!this.data.entries.some(m => m.id === id)) return false;
@@ -93,6 +110,7 @@ class MemoryStore {
   }
   setEnabled(enabled) { this.data.enabled = Boolean(enabled); this.persist(); }
   context(query, chatId, budget = 3200) {
+    if ((this.data.excludedChats||[]).includes(chatId)) return {text:'',count:0};
     if (this.data.enabled === false) return { text: '', count: 0 };
     const q = terms(query);
     const ranked = this.data.entries.filter(m => !(m.chatId === chatId && this.sources.get(m.id)?.answer === '')).map(m => {
@@ -102,7 +120,8 @@ class MemoryStore {
       return { m, source, score };
     }).sort((a,b) => b.score - a.score || b.m.updatedAt.localeCompare(a.m.updatedAt));
     // Inclui contexto recente entre chats quando não há correspondência textual.
-    const selected = ranked.filter(x => x.score > 0).slice(0, 6);
+    const selected = ranked.filter(x=>x.m.pinned).slice(0,3);
+    selected.push(...ranked.filter(x=>x.score>0&&!selected.some(y=>y.m.id===x.m.id)).slice(0,6-selected.length));
     if (!selected.length) selected.push(...ranked.filter(x => x.m.chatId !== chatId).slice(0, 3));
     let text = '', count = 0;
     for (const { m, source } of selected) {
@@ -153,11 +172,17 @@ function registerMemory({ app, ipcMain, dialog, BrowserWindow, shell }) {
   const quietReconcile = async () => { try { await reconcile(); } catch (_) {} };
   ipcMain.handle('memory:list', guard(async (_event, payload = {}) => {
     try { await syncSaved(); } catch (_) { /* O acervo local continua consultável com o cofre offline. */ }
-    return { ...get().list(payload.query || '', payload.page), obsidian: { ...getVault().status } };
+    return { ...get().list(payload.query || '', payload.page), excludedChats:get().data.excludedChats||[], obsidian: { ...getVault().status } };
   }));
   ipcMain.handle('memory:context', guard(async (_event, payload = {}) => {
     try { await syncSaved(); } catch (_) {}
     return get().context(payload.query || '', payload.chatId, payload.budget === 1400 ? 1400 : 3200);
+  }));
+  ipcMain.handle('memory:update', guard(async (_event,payload) => {
+    await quietReconcile();const entry=get().update(payload);await quietReconcile();notify();return {ok:true,entry};
+  }));
+  ipcMain.handle('memory:chat-policy', guard(async (_event,payload) => {
+    await quietReconcile();get().setChatPolicy(payload?.chatId,!!payload?.excluded);await quietReconcile();notify();return {ok:true};
   }));
   ipcMain.handle('memory:delete', guard(async (_event, id) => {
     await quietReconcile();

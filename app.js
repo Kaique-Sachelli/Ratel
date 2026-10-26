@@ -1180,6 +1180,7 @@ function renderAll() {
 }
 
 function toast(t, l, a) {
+  if (window.RatelNotifications) return window.RatelNotifications.show({message:t,actionLabel:l,action:a});
   const e = $('#toast');
   e.innerHTML = `<span>${esc(t)}</span>` + (l ? `<button data-act="${a}">${l}</button>` : '');
   e.classList.add('on');
@@ -1795,6 +1796,7 @@ function applySlashCommand(idx) {
   const list = getFilteredSlashCommands();
   const chosen = list[idx] || list[0];
   if (!chosen) return;
+  if(chosen.customId){$('#slash-menu').hidden=true;window.RatelTools.useShortcut(chosen.customId).catch(e=>toast(e.message));return;}
   const ta = $('#in');
   if (chosen.enableImageMode) {
     S.imageMode = true;
@@ -2229,7 +2231,7 @@ const A = {
     if (current) current.model = 'agent:files';
     save();
     renderAll();
-    toast(`Agente de arquivos ativado em ${picked}. Alterações exigem confirmação.`);
+    toast(`Agente de arquivos ativado em ${picked}. Confira as permissões no painel Ferramentas do Ratel.`);
   },
   pickcwd: async () => {
     if (!S.advancedMode) return;
@@ -2311,7 +2313,8 @@ const A = {
     S.lastDel = null;
     save();
     renderAll();
-    $('#toast').classList.remove('on');
+    if (window.RatelNotifications) window.RatelNotifications.dismissGroup('undo');
+    else $('#toast').classList.remove('on');
   }
 };
 
@@ -2356,6 +2359,7 @@ document.addEventListener('change', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
+  if(document.querySelector('#rt-tools[open]')) return;
   if (e.target && e.target.id === 'sub-custom' && e.key === 'Enter') {
     e.preventDefault();
     const pid = e.target.dataset.p;
@@ -2394,7 +2398,7 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     newChat();
   }
-  if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'k' || e.key.toLowerCase() === 'f')) {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
     e.preventDefault();
     S.closed = false;
     $('#app').classList.remove('closed');

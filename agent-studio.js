@@ -133,7 +133,15 @@ class AgentStudio {
       }
     }
   }
-  snapshot() { return JSON.parse(JSON.stringify(this.state)); }
+  snapshot() {
+    const state=JSON.parse(JSON.stringify(this.state)),m=state.mission;
+    if(m){
+      const phases=['search','inspect','analyze','done'];
+      const at=m.phase==='wait'?3:Math.max(0,phases.indexOf(m.phase));
+      m.plan=[['Buscar fontes','search'],['Verificar anúncios','inspect'],['Analisar compatibilidade','analyze'],['Organizar resultados','done']].map(([label,phase],i)=>({label,status:m.status==='completed'||i<at?'done':i===at?(m.status==='error'?'error':['paused','ready'].includes(m.status)?'paused':'active'):'pending'}));
+    }
+    return state;
+  }
   persist() {
     this.state.revision=(Number(this.state.revision)||0)+1;
     fs.mkdirSync(path.dirname(this.file),{recursive:true});
@@ -195,6 +203,7 @@ class AgentStudio {
       this._wait();this.persist();return this.snapshot();
     }
     if(m.phase==='wait'){m.phase='search';m.nextQuery=0;m.waitUntil=null;}
+    for(const item of m.research?.queue||[])if(item.status==='reading')item.status='pending';
     m.status='running';m.activity=m.phase==='analyze'?'analyzing':m.phase==='inspect'?'browsing':'searching';
     const token={ctrl:new AbortController(),started:this.now()};this.active=token;
     token.deadline=setTimeout(()=>this.pause('Limite de tempo ativo atingido. Progresso salvo.'),Math.max(1,m.config.maxMinutes*60000-m.activeMs));
@@ -329,7 +338,7 @@ class AgentStudio {
     return this.snapshot();
   }
   mark(id,status) {
-    if(!['new','saved','dismissed'].includes(status))throw new Error('Status inválido.');
+    if(!['new','saved','applied','completed','dismissed'].includes(status))throw new Error('Status inválido.');
     const item=this.state.mission?.opportunities.find(o=>o.id===id);
     if(!item)throw new Error('Resultado não encontrado.');
     item.status=status;this.persist();return this.snapshot();

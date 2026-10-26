@@ -19,6 +19,9 @@
       if (request !== revision) return;
       if (result.error) throw new Error(result.error);
       element('memory-enabled').checked = result.enabled;
+      const privacy=element('memory-chat-private'),activeChat=cur();
+      privacy.disabled=!activeChat||busy;privacy.checked=!!activeChat&&(result.excludedChats||[]).includes(activeChat.id);
+      element('memory-chat-name').textContent=activeChat?'Não criar nem usar memórias nesta conversa: '+activeChat.title:'Abra uma conversa para ajustar sua privacidade.';
       element('memory-path').textContent = `Arquivo local: ${result.path}`;
       const vaultStatus = element('memory-obsidian-status');
       if (vaultStatus) {
@@ -39,7 +42,7 @@
         const title = document.createElement('strong'); title.textContent = memory.title;
         const text = document.createElement('p'); text.textContent = memory.summary;
         const footer = document.createElement('div'); footer.className = 'memory-card-footer';
-        const date = document.createElement('small'); date.textContent = new Date(memory.updatedAt).toLocaleString('pt-BR');
+        const date = document.createElement('small'); date.textContent = (memory.pinned?'★ Fixada · ':'')+(memory.manual?'Editada por você · ':'')+'Origem: '+memory.title+' · mensagem '+(Number(memory.sourceIndex)+1)+' · '+new Date(memory.updatedAt).toLocaleString('pt-BR');
         const source = document.createElement('button'); source.type = 'button'; source.className = 'ghost'; source.textContent = 'Abrir conversa';
         source.disabled = !S.chats.some(chat => chat.id === memory.chatId);
         source.addEventListener('click', () => { element('ov-memory').hidden = true; openChat(memory.chatId); });
@@ -54,7 +57,11 @@
             await refresh();
           } catch (err) { status(err.message); remove.disabled = false; }
         });
-        footer.append(date, source, remove); card.append(title, text, footer); list.append(card);
+        const pin=document.createElement('button');pin.type='button';pin.className='ghost';pin.textContent=memory.pinned?'Desafixar':'Fixar';
+        pin.onclick=async()=>{try{if(busy)throw Error('Aguarde a resposta atual.');const r=await api.updateMemory({id:memory.id,pinned:!memory.pinned});if(r.error)throw Error(r.error);resetProviderSessions();await refresh();}catch(e){status(e.message);}};
+        const edit=document.createElement('button');edit.type='button';edit.className='ghost';edit.textContent='Corrigir';
+        edit.onclick=()=>{if(card.querySelector('textarea'))return;const editor=document.createElement('textarea');editor.className='rt-memory-editor';editor.value=memory.summary;editor.maxLength=4000;editor.setAttribute('aria-label','Editar memória');const apply=document.createElement('button');apply.type='button';apply.className='ghost';apply.textContent='Salvar correção';const cancel=document.createElement('button');cancel.type='button';cancel.className='ghost';cancel.textContent='Cancelar';const clear=()=>{editor.remove();apply.remove();cancel.remove();};cancel.onclick=clear;apply.onclick=async()=>{try{if(busy)throw Error('Aguarde a resposta atual.');apply.disabled=true;const r=await api.updateMemory({id:memory.id,summary:editor.value});if(r.error)throw Error(r.error);resetProviderSessions();await refresh();}catch(e){status(e.message);apply.disabled=false;}};card.append(editor,apply,cancel);editor.focus();};
+        footer.append(date, source, pin, edit, remove); card.append(title, text, footer); list.append(card);
       }
       element('memory-prev').disabled = page === 0;
       element('memory-next').disabled = (page + 1) * 40 >= result.matched;
@@ -88,6 +95,10 @@
       })().catch(err => status(err.message));
     }
   });
+  const privacyLabel=document.createElement('label');privacyLabel.className='memory-toggle';
+  privacyLabel.innerHTML='<input type="checkbox" id="memory-chat-private"><span id="memory-chat-name"></span>';
+  element('memory-enabled').closest('label').after(privacyLabel);
+  element('memory-chat-private').onchange=async event=>{const toggle=event.target,chat=cur();if(!chat)return;try{if(busy)throw Error('Aguarde a resposta atual.');const r=await api.setChatMemory({chatId:chat.id,excluded:toggle.checked});if(r.error)throw Error(r.error);resetProviderSessions();await refresh();status(toggle.checked?'Resumos desta conversa removidos. Ela continua no histórico e não usará memórias.':'Novas mensagens desta conversa poderão gerar memórias.');}catch(e){toggle.checked=!toggle.checked;status(e.message);}};
   element('memory-query').addEventListener('input', () => {
     clearTimeout(searchTimer); page = 0; searchTimer = setTimeout(refresh, 180);
   });
