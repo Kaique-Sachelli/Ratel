@@ -66,6 +66,11 @@ contextBridge.exposeInMainWorld('ratelDesktop', {
   startForge: (payload) => ipcRenderer.invoke('forge:start', payload),
   saveGeneratedImage: (payload) => ipcRenderer.invoke('forge:save-image', payload),
 
+  voiceListenStart: (options) => ipcRenderer.invoke('voice:listen-start', options),
+  voiceListenStop: () => ipcRenderer.invoke('voice:listen-stop'),
+  voiceSpeak: (payload) => ipcRenderer.invoke('voice:speak', payload),
+  voiceSpeakStop: () => ipcRenderer.invoke('voice:speak-stop'),
+
   checkProviders: () => ipcRenderer.invoke('providers:check'),
   providerAction: (payload) => ipcRenderer.invoke('providers:action', payload),
 

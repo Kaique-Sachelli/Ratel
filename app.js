@@ -463,6 +463,13 @@ const msg = (m, idx, arr) => {
       `<span title="Entrada: ${m.usage.promptTokens.toLocaleString('pt-BR')} · Saída: ${m.usage.completionTokens.toLocaleString('pt-BR')} tokens">${fmtTok(m.usage.totalTokens)} tokens</span>`
     );
   }
+  if (m.t && !m.err) {
+    const vState = window.RatelVoice ? window.RatelVoice.getState() : null;
+    const isThisSpeaking = Boolean(vState && vState.isSpeaking && vState.speakingId === `msg-${idx}`);
+    actions.push(
+      `<button type="button" class="meta-act voice-msg-btn${isThisSpeaking ? ' speaking' : ''}" data-act="speakmsg" data-idx="${idx}" title="${isThisSpeaking ? 'Parar leitura em voz alta' : 'Ouvir resposta em voz alta'}">${isThisSpeaking ? '⏹ Parar voz' : '🔊 Ouvir'}</button>`
+    );
+  }
   const metaHtml = actions.length ? `<div class="m-meta">${actions.join('')}</div>` : '';
   return `<div class="m a">${LOGO(28)}<div class="m-wrap">${thinkHtml}${bodyHtml}${metaHtml}</div></div>`;
 };
@@ -540,6 +547,30 @@ function renderThinkAndCompareButtons() {
   if (tempBtn && tempLbl) {
     tempLbl.textContent = mode.label;
     tempBtn.classList.toggle('on', S.tempMode === 'preciso' || S.tempMode === 'criativo');
+  }
+
+  const voiceBtn = $('#voice-btn');
+  const voiceDot = $('#voice-dot');
+  const voiceLbl = $('#voice-lbl');
+  const vState = window.RatelVoice ? window.RatelVoice.getState() : null;
+  if (voiceBtn && voiceDot) {
+    const vActive = Boolean(S.autoSpeak || (vState && vState.isSpeaking));
+    voiceBtn.classList.toggle('on', vActive);
+    voiceDot.className = 'd' + (vActive ? '' : ' l');
+    if (voiceLbl) {
+      voiceLbl.textContent = vState && vState.isSpeaking ? 'Falando…' : 'Voz';
+    }
+  }
+  const micBtn = $('#mic-btn');
+  if (micBtn) {
+    const isListeningMain = Boolean(vState && vState.isListening && vState.listeningTargetId === 'in');
+    micBtn.classList.toggle('listening', isListeningMain);
+    micBtn.title = isListeningMain
+      ? 'Ouvindo você… clique para encerrar a escuta'
+      : 'Falar pelo microfone (Escuta de voz)';
+    if (ta && isListeningMain) {
+      ta.placeholder = '🎙️ Ouvindo em português… fale agora (ou clique no microfone para parar)';
+    }
   }
 }
 
@@ -1594,10 +1625,14 @@ function streamAssistantReply(c) {
         dur: `${totalDur}${quotaSuffix}`,
         usage: buildUsage(doneMeta, c.model)
       });
+      const msgIdx = c.msgs.length - 1;
       busy = false;
       sync();
       save();
       if (S.active === c.id) renderMain();
+      if (S.autoSpeak && finalReply && window.RatelVoice) {
+        window.RatelVoice.speak(finalReply, { id: `msg-${msgIdx}` });
+      }
     },
     onError: (errObj) => {
       stopElapsedTimer();
@@ -2046,6 +2081,59 @@ const A = {
         ? 'Modo Pensar ativado: a IA vai mostrar o raciocínio passo a passo.'
         : 'Modo Pensar desativado: respostas rápidas diretas.'
     );
+  },
+  togglevoice: () => {
+    if (window.RatelVoice && window.RatelVoice.getState().isSpeaking) {
+      window.RatelVoice.stopSpeaking();
+      renderThinkAndCompareButtons();
+      toast('Leitura em voz alta interrompida.');
+      return;
+    }
+    S.autoSpeak = !S.autoSpeak;
+    save();
+    renderThinkAndCompareButtons();
+    toast(
+      S.autoSpeak
+        ? 'Voz ativada: o Ratel vai ler as novas respostas em voz alta automaticamente.'
+        : 'Leitura automática de voz desativada.'
+    );
+  },
+  speakmsg: (b) => {
+    const c = cur();
+    const idx = Number(b.dataset.idx);
+    const m = c && c.msgs ? c.msgs[idx] : null;
+    if (!m || !m.t || !window.RatelVoice) return;
+    window.RatelVoice.toggleSpeak(m.t, `msg-${idx}`);
+  },
+  mic: async () => {
+    if (!window.RatelVoice) {
+      toast('Módulo de voz não disponível.');
+      return;
+    }
+    const ta = $('#in');
+    if (window.RatelVoice.getState().isListening) {
+      await window.RatelVoice.stopListening();
+      renderThinkAndCompareButtons();
+      return;
+    }
+    toast('🎙️ Ouvindo… pode falar com o Ratel.');
+    await window.RatelVoice.startListening({
+      targetId: 'in',
+      inputEl: ta,
+      lang: 'pt-BR',
+      onResult: () => {
+        grow();
+        sync();
+        toast('Fala transcrita no campo de mensagem.');
+      },
+      onEmpty: () => {
+        toast('Nenhuma fala detectada. Tente falar mais próximo do microfone.');
+      },
+      onError: (err) => {
+        toast(`Não foi possível usar o microfone: ${err}`);
+      }
+    });
+    renderThinkAndCompareButtons();
   },
   menu: () => {
     if ($('#menu-b')) $('#menu-b').hidden = true;
@@ -2575,6 +2663,19 @@ $('#q').addEventListener('input', renderList);
 
 $('#lg').innerHTML = LOGO(32);
 $('#hl').innerHTML = LOGO(60);
+
+if (window.RatelVoice && typeof window.RatelVoice.onChange === 'function') {
+  window.RatelVoice.onChange((vState) => {
+    renderThinkAndCompareButtons();
+    document.querySelectorAll('.voice-msg-btn').forEach((btn) => {
+      const idx = btn.dataset.idx;
+      const isThisSpeaking = Boolean(vState.isSpeaking && vState.speakingId === `msg-${idx}`);
+      btn.classList.toggle('speaking', isThisSpeaking);
+      btn.textContent = isThisSpeaking ? '⏹ Parar voz' : '🔊 Ouvir';
+      btn.title = isThisSpeaking ? 'Parar leitura em voz alta' : 'Ouvir resposta em voz alta';
+    });
+  });
+}
 
 async function initApp() {
   if (window.ratelDesktop && typeof window.ratelDesktop.loadState === 'function') {

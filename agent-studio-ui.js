@@ -87,7 +87,15 @@
       const label=document.createElement('span');label.textContent=names[entry.kind]||'REGISTRO';
       const time=document.createElement('time');time.dateTime=entry.time;time.textContent=new Date(entry.time).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});time.title=new Date(entry.time).toLocaleString('pt-BR');
       const body=document.createElement('p');body.textContent=entry.text;
-      meta.append(label,time);item.append(meta,body);feed.append(item);
+      meta.append(label,time);
+      if(entry.kind==='assistant' && entry.text) {
+        const vState=window.RatelVoice?window.RatelVoice.getState():null;
+        const isSpk=Boolean(vState && vState.isSpeaking && vState.speakingId===`studio-${entry.id}`);
+        const spkBtn=button(isSpk?'⏹ Parar':'🔊 Ouvir','speak-entry',entry.id);
+        spkBtn.className='as-link voice-studio-btn'+(isSpk?' speaking':'');
+        meta.append(spkBtn);
+      }
+      item.append(meta,body);feed.append(item);
     }
     if(follow || m?.id!==loadedId)feed.scrollTop=feed.scrollHeight;
   }
@@ -205,6 +213,26 @@
       if(name==='resume')return action('studioResume');
       if(name==='export'){const result=await action('studioExport');if(result?.ok)notice('Missão exportada.');return;}
       if(name==='more'){feedLimit+=150;renderFeed(drafting?null:state.mission);return;}
+      if(name==='speak-entry'){
+        const entry=(state.mission?.timeline||[]).find(e=>String(e.id)===String(b.dataset.id));
+        if(entry && entry.text && window.RatelVoice) window.RatelVoice.toggleSpeak(entry.text,`studio-${entry.id}`);
+        return;
+      }
+      if(name==='mic'){
+        if(!window.RatelVoice){notice('Módulo de voz não disponível.');return;}
+        if(window.RatelVoice.getState().isListening){await window.RatelVoice.stopListening();return;}
+        const targetInput=(!state.mission||drafting)?el('as-objective'):el('as-chat-input');
+        notice('🎙️ Ouvindo… fale sua mensagem para o agente.');
+        await window.RatelVoice.startListening({
+          targetId:targetInput.id,
+          inputEl:targetInput,
+          lang:'pt-BR',
+          onResult:()=>notice('Fala transcrita com sucesso.'),
+          onEmpty:()=>notice('Nenhuma fala detectada. Tente novamente.'),
+          onError:err=>notice('Erro no microfone: '+err)
+        });
+        return;
+      }
       if(name==='proposal'||name==='product') {
         if(!state.mission||drafting)throw new Error('Salve uma missão antes de pedir um rascunho.');
         el('as-chat-input').value=name==='proposal'?'Prepare um rascunho de proposta para uma das oportunidades selecionadas. Use apenas as informações disponíveis e destaque o que preciso confirmar antes de enviar.':'Com base na missão e nas oportunidades encontradas, sugira um produto ou serviço pequeno que eu possa criar. Traga escopo, entregáveis e próximos passos; não invente demanda ou ganhos garantidos.';
@@ -235,6 +263,20 @@
     event.preventDefault();try {await action('studioLedger',{type:el('as-ledger-type').value,value:el('as-ledger-value').value,note:el('as-ledger-note').value});el('as-ledger-value').value='';el('as-ledger-note').value='';}catch(err){notice(err.message);}
   });
   window.RatelAgentStudio={syncMode,close,updateModels};
+  if(window.RatelVoice && typeof window.RatelVoice.onChange==='function'){
+    window.RatelVoice.onChange(vState=>{
+      const micBtn=el('as-mic-btn');
+      if(micBtn){
+        const activeMic=Boolean(vState.isListening && (vState.listeningTargetId==='as-chat-input'||vState.listeningTargetId==='as-objective'));
+        micBtn.classList.toggle('listening',activeMic);
+      }
+      document.querySelectorAll('.voice-studio-btn').forEach(btn=>{
+        const isSpk=Boolean(vState.isSpeaking && vState.speakingId===`studio-${btn.dataset.id}`);
+        btn.classList.toggle('speaking',isSpk);
+        btn.textContent=isSpk?'⏹ Parar':'🔊 Ouvir';
+      });
+    });
+  }
   api?.onStudioChanged?.(receive);
   render();syncMode();
   if(api?.studioLoad)load();

@@ -1848,6 +1848,48 @@ span[data-rive-slot] {
   display: none;
 }
 
+/* Voice (Escuta & Fala) Controls */
+.left-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mic-btn {
+  position: relative;
+  color: var(--tx);
+}
+
+.mic-btn.listening {
+  border-color: var(--mel);
+  background: rgba(var(--accent-rgb), .16);
+  color: var(--mel);
+  box-shadow: 0 0 0 4px rgba(var(--accent-rgb), .18);
+  animation: mic-pulse 1.4s ease-in-out infinite;
+}
+
+.as-mic-btn {
+  align-self: flex-end;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-sm, 9px);
+  border-color: #462c3b;
+  color: #f3eef2;
+}
+
+.voice-msg-btn.speaking,
+.voice-studio-btn.speaking {
+  color: var(--mel) !important;
+  font-weight: 600;
+}
+
+@keyframes mic-pulse {
+  50% {
+    box-shadow: 0 0 0 7px rgba(var(--accent-rgb), .06);
+    transform: scale(1.04);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     animation: none !important;

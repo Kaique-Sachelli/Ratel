@@ -2071,6 +2071,237 @@ ipcMain.on('window:set-mode', (event, advanced) => {
   applyWindowAppearance(win, true);
 });
 
+// ============================================================================
+// Escuta (STT via Python SpeechRecognition/PyAudio + fallback WinRT) e Fala (TTS via SAPI)
+// ============================================================================
+let activeVoiceRecognitionProc = null;
+let activeVoiceSpeakProc = null;
+
+function resolveVoicePythonExe() {
+  const candidates = [
+    path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Python', 'Python312', 'python.exe'),
+    path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Python', 'Python311', 'python.exe'),
+    path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Python', 'Python313', 'python.exe')
+  ];
+  for (const p of candidates) {
+    if (p && fs.existsSync(p)) return p;
+  }
+  return 'python';
+}
+
+function stopActiveVoiceRecognition(forceKill = false) {
+  if (!activeVoiceRecognitionProc) return false;
+  const proc = activeVoiceRecognitionProc;
+  if (!forceKill && proc.stdin && !proc.stdin.destroyed) {
+    try {
+      proc.stdin.write('STOP\n');
+      proc.stdin.end();
+      setTimeout(() => {
+        if (activeVoiceRecognitionProc === proc && proc.pid) {
+          killProcessTree(proc.pid);
+          activeVoiceRecognitionProc = null;
+        }
+      }, 4500);
+      return true;
+    } catch (_) {}
+  }
+  if (proc.pid) {
+    killProcessTree(proc.pid);
+  }
+  activeVoiceRecognitionProc = null;
+  return true;
+}
+
+function stopActiveVoiceSpeak() {
+  if (activeVoiceSpeakProc && activeVoiceSpeakProc.pid) {
+    killProcessTree(activeVoiceSpeakProc.pid);
+    activeVoiceSpeakProc = null;
+    return true;
+  }
+  activeVoiceSpeakProc = null;
+  return false;
+}
+
+ipcMain.handle('voice:listen-start', async (_event, options = {}) => {
+  stopActiveVoiceRecognition(true);
+  const langTag = typeof options.lang === 'string' && options.lang.trim() ? options.lang.trim() : 'pt-BR';
+  const pyExe = resolveVoicePythonExe();
+
+  const pyScript = `
+import sys, json, time, threading, struct, math
+
+sys.stdout.reconfigure(encoding='utf-8')
+
+stop_flag = False
+def watch_stdin():
+    global stop_flag
+    try:
+        for line in sys.stdin:
+            if 'STOP' in line:
+                stop_flag = True
+                break
+    except Exception:
+        pass
+
+threading.Thread(target=watch_stdin, daemon=True).start()
+
+try:
+    import speech_recognition as sr
+    r = sr.Recognizer()
+    sample_rate = 16000
+    chunk_samples = 1600  # 100ms por bloco
+    with sr.Microphone(sample_rate=sample_rate) as source:
+        ambient_vals = []
+        for _ in range(3):
+            if stop_flag:
+                break
+            buf = source.stream.read(chunk_samples)
+            cnt = len(buf) // 2
+            shorts = struct.unpack('<' + ('h' * cnt), buf)
+            ambient_vals.append(math.sqrt(sum(s * s for s in shorts) / max(1, cnt)))
+        ambient_rms = (sum(ambient_vals) / len(ambient_vals)) if ambient_vals else 30.0
+        threshold = max(35.0, min(220.0, ambient_rms * 2.6 + 18.0))
+
+        pre_roll = []
+        speech_frames = []
+        all_frames = []
+        speaking = False
+        silence_chunks = 0
+        max_wait_chunks = 85     # ~8.5s esperando começar a falar
+        max_total_chunks = 250   # ~25s limite máximo de fala
+        end_silence_limit = 13   # ~1.3s de silêncio após falar encerra automaticamente
+
+        for idx in range(max_total_chunks):
+            if stop_flag:
+                break
+            buf = source.stream.read(chunk_samples)
+            all_frames.append(buf)
+            cnt = len(buf) // 2
+            shorts = struct.unpack('<' + ('h' * cnt), buf)
+            rms = math.sqrt(sum(s * s for s in shorts) / max(1, cnt))
+
+            if not speaking:
+                pre_roll.append(buf)
+                if len(pre_roll) > 5:
+                    pre_roll.pop(0)
+                if rms >= threshold:
+                    speaking = True
+                    speech_frames.extend(pre_roll)
+                    silence_chunks = 0
+                elif idx >= max_wait_chunks:
+                    break
+            else:
+                speech_frames.append(buf)
+                if rms < threshold * 0.82:
+                    silence_chunks += 1
+                    if silence_chunks >= end_silence_limit:
+                        break
+                else:
+                    silence_chunks = 0
+
+        chosen_frames = speech_frames if len(speech_frames) >= 4 else (all_frames if stop_flag and len(all_frames) >= 4 else [])
+        if not chosen_frames:
+            print(json.dumps({"ok": True, "text": "", "status": "NoSpeech"}, ensure_ascii=False), flush=True)
+            sys.exit(0)
+
+        audio_data = sr.AudioData(b"".join(chosen_frames), sample_rate, source.SAMPLE_WIDTH)
+        try:
+            text = r.recognize_google(audio_data, language="${langTag}")
+            print(json.dumps({"ok": True, "text": text, "status": "Success"}, ensure_ascii=False), flush=True)
+        except sr.UnknownValueError:
+            print(json.dumps({"ok": True, "text": "", "status": "Unrecognized"}, ensure_ascii=False), flush=True)
+        except sr.RequestError as req_err:
+            print(json.dumps({"ok": False, "error": f"Falha no serviço de transcrição: {req_err}"}, ensure_ascii=False), flush=True)
+except Exception as e:
+    print(json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False), flush=True)
+`;
+
+  return new Promise((resolve) => {
+    let stdout = '';
+    let settled = false;
+    const finish = (payload) => {
+      if (settled) return;
+      settled = true;
+      activeVoiceRecognitionProc = null;
+      resolve(payload);
+    };
+
+    const child = spawn(pyExe, ['-u', '-c', pyScript], {
+      windowsHide: true,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...process.env, PYTHONIOENCODING: 'utf-8' }
+    });
+    activeVoiceRecognitionProc = child;
+
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk.toString('utf8');
+    });
+
+    child.on('error', (err) => {
+      finish({ ok: false, error: err.message });
+    });
+
+    child.on('close', () => {
+      const lines = stdout.trim().split(/\r?\n/).filter(Boolean);
+      const lastLine = lines[lines.length - 1] || '';
+      try {
+        const parsed = JSON.parse(lastLine);
+        finish(parsed);
+      } catch (_) {
+        finish({ ok: false, canceled: true });
+      }
+    });
+  });
+});
+
+ipcMain.handle('voice:listen-stop', async () => {
+  const stopped = stopActiveVoiceRecognition(false);
+  return { ok: true, stopped };
+});
+
+ipcMain.handle('voice:speak', async (_event, payload = {}) => {
+  if (process.platform !== 'win32') return { ok: false };
+  stopActiveVoiceSpeak();
+  const text = String(payload.text || '').trim().slice(0, 4000);
+  if (!text) return { ok: false };
+  const textB64 = Buffer.from(text, 'utf8').toString('base64');
+  const psScript = `
+try {
+  Add-Type -AssemblyName System.Speech
+  $synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
+  $ptVoice = $synth.GetInstalledVoices() | Where-Object { $_.Enabled -and $_.VoiceInfo.Culture.Name -like 'pt*' } | Select-Object -First 1
+  if ($ptVoice) { $synth.SelectVoice($ptVoice.VoiceInfo.Name) }
+  $synth.Rate = 1
+  $bytes = [System.Convert]::FromBase64String('${textB64}')
+  $str = [System.Text.Encoding]::UTF8.GetString($bytes)
+  $synth.Speak($str)
+  $synth.Dispose()
+} catch {}
+`;
+  const encoded = Buffer.from(psScript, 'utf16le').toString('base64');
+  return new Promise((resolve) => {
+    const child = spawn(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
+      { windowsHide: true }
+    );
+    activeVoiceSpeakProc = child;
+    child.on('close', () => {
+      if (activeVoiceSpeakProc === child) activeVoiceSpeakProc = null;
+      resolve({ ok: true });
+    });
+    child.on('error', () => {
+      if (activeVoiceSpeakProc === child) activeVoiceSpeakProc = null;
+      resolve({ ok: false });
+    });
+  });
+});
+
+ipcMain.handle('voice:speak-stop', async () => {
+  const stopped = stopActiveVoiceSpeak();
+  return { ok: true, stopped };
+});
+
 let mainWindow = null;
 
 const gotTheLock = app.requestSingleInstanceLock();
@@ -2120,6 +2351,8 @@ function createWindow() {
   win.ratelTheme = theme;
 
   win.on('closed', () => {
+    stopActiveVoiceRecognition();
+    stopActiveVoiceSpeak();
     studioManager.close();
     if (mainWindow === win) mainWindow = null;
   });
