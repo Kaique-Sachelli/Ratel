@@ -15,7 +15,7 @@
 <body>
   <div class="app" id="app">
     <aside>
-      <div class="brand"><span id="lg"></span>Ratel</div>
+      <div class="brand"><span id="lg" data-rive-slot="mascot-brand"></span>Ratel</div>
       <button class="new" data-act="new">
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#14110F" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 2v12M2 8h12"/></svg>
         Nova conversa
@@ -59,7 +59,7 @@
 
       <div class="stage">
         <div class="hh">
-          <span id="hl"></span>
+          <span id="hl" data-rive-slot="mascot-hero"></span>
           <h1>Por onde começamos?</h1>
           <p id="sub"></p>
         </div>
@@ -146,7 +146,7 @@
       <div class="as-layout">
         <section class="as-workspace" aria-label="Missão e resultados">
           <div class="as-overview"><div><span class="as-eyebrow">SEU AGENTE, EM CAMPO</span><h2>Ideias viram próximos passos.</h2><p>Pesquise oportunidades, avalie caminhos e prepare seu próximo projeto.</p></div><span class="as-status" id="as-status">Aguardando missão</span></div>
-          <section class="as-scene" id="as-scene" data-activity="idle" aria-label="Animação do agente: aguardando missão">
+          <section class="as-scene" id="as-scene" data-rive-slot="agent-station" data-activity="idle" aria-label="Animação do agente: aguardando missão">
             <div class="as-scene-top"><span><i></i> RATEL / ESTAÇÃO 01</span><span id="as-live-label">EM ESPERA</span></div>
             <div class="as-room" aria-hidden="true">
               <div class="as-grid"></div><div class="as-orbit as-orbit-one"></div><div class="as-orbit as-orbit-two"></div>
@@ -305,6 +305,8 @@
   <script src="providers.js"></script>
   <script src="mode-corruption.js"></script>
   <script src="system-notifications.js"></script>
+  <script src="vendor/gsap.min.js"></script>
+  <script src="ui-motion.js"></script>
   <script src="app.js"></script>
   <script src="memory-ui.js"></script>
   <script src="agent-studio-ui.js"></script>
