@@ -1943,12 +1943,12 @@ const A = {
     const restartIfRunning = b && b.dataset.restart === '1';
     toast(
       restartIfRunning
-        ? 'Reiniciando o Stable Diffusion Forge com a API ativa (--api)…'
-        : 'Abrindo o gerador de imagens (Stable Diffusion Forge)…'
+        ? 'Reiniciando o Stable Diffusion Forge em segundo plano (--api)…'
+        : 'Iniciando o gerador de imagens em segundo plano…'
     );
     const res = await ForgeClient.startServer({ restartIfRunning });
     if (res && res.ok) {
-      toast('Janela do Forge iniciada! Aguarde alguns segundos até carregar na porta 7860.');
+      toast('Forge iniciado em segundo plano (sem abrir navegador)! Aguarde alguns segundos até carregar na porta 7860.');
       setTimeout(() => refreshOllama(false), 6000);
       setTimeout(() => refreshOllama(false), 14000);
     } else {

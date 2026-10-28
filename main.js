@@ -960,20 +960,56 @@ function ensureForgeApiFlag(webuiUserBat) {
     const raw = fs.readFileSync(webuiUserBat, 'utf-8');
     const lines = raw.split(/\r?\n/);
     let modified = false;
-    const updated = lines.map((line) => {
+    let hasNoBrowserEnv = lines.some((l) => /^\s*set\s+SD_WEBUI_RESTARTING=1\s*$/i.test(l));
+    const updated = [];
+
+    for (const line of lines) {
       if (/^\s*set\s+COMMANDLINE_ARGS=/i.test(line)) {
-        if (!/--api(\s|$)/i.test(line)) {
-          modified = true;
-          const parts = line.split('=');
-          const existing = parts.slice(1).join('=').trim();
-          return `set COMMANDLINE_ARGS=${existing ? existing + ' --api' : '--api'}`;
+        const parts = line.split('=');
+        let existing = parts
+          .slice(1)
+          .join('=')
+          .replace(/(^|\s)--autolaunch(\s|$)/gi, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (!/(^|\s)--api(\s|$)/i.test(existing)) {
+          existing = existing ? `${existing} --api` : '--api';
         }
+        const nextLine = `set COMMANDLINE_ARGS=${existing}`;
+        if (nextLine !== line) modified = true;
+        updated.push(nextLine);
+        if (!hasNoBrowserEnv) {
+          updated.push('set SD_WEBUI_RESTARTING=1');
+          hasNoBrowserEnv = true;
+          modified = true;
+        }
+      } else {
+        updated.push(line);
       }
-      return line;
-    });
+    }
+
+    if (!hasNoBrowserEnv) {
+      updated.unshift('set SD_WEBUI_RESTARTING=1');
+      modified = true;
+    }
+
     if (modified) {
       fs.writeFileSync(webuiUserBat, updated.join('\r\n'), 'utf-8');
     }
+
+    // Garante também que o config.json do Forge desative a abertura automática de aba no navegador
+    try {
+      const configPath = path.join(path.dirname(webuiUserBat), 'config.json');
+      let cfg = {};
+      if (fs.existsSync(configPath)) {
+        cfg = JSON.parse(fs.readFileSync(configPath, 'utf-8')) || {};
+      }
+      if (cfg.auto_launch_browser !== 'Disable') {
+        cfg.auto_launch_browser = 'Disable';
+        fs.writeFileSync(configPath, JSON.stringify(cfg, null, 2), 'utf-8');
+      }
+    } catch (_) {}
+
     return true;
   } catch (_) {
     return false;
@@ -1105,7 +1141,7 @@ ipcMain.handle('forge:check', async (_event, { host: customHost, forgeDir } = {}
   };
 });
 
-ipcMain.handle('forge:start', async (_event, { forgeDir, restartIfRunning } = {}) => {
+async function startForgeBackground({ forgeDir, restartIfRunning } = {}) {
   const installInfo = findForgeInstall(forgeDir);
   if (!installInfo.installed || !installInfo.launchBat) {
     return {
@@ -1133,16 +1169,16 @@ ipcMain.handle('forge:start', async (_event, { forgeDir, restartIfRunning } = {}
 
   try {
     const workDir = path.dirname(installInfo.launchBat);
-    const batName = path.basename(installInfo.launchBat);
     const child = spawn(
       'cmd.exe',
-      ['/d', '/s', '/c', `start "Ratel - Stable Diffusion Forge" /d "${workDir}" "${batName}"`],
+      ['/d', '/s', '/c', `"${installInfo.launchBat}"`],
       {
         cwd: workDir,
         detached: true,
         stdio: 'ignore',
         windowsVerbatimArguments: true,
-        windowsHide: false
+        windowsHide: true,
+        env: { ...process.env, SD_WEBUI_RESTARTING: '1' }
       }
     );
     child.unref();
@@ -1150,6 +1186,33 @@ ipcMain.handle('forge:start', async (_event, { forgeDir, restartIfRunning } = {}
   } catch (err) {
     return { ok: false, error: err.message || 'Erro ao iniciar o Forge.' };
   }
+}
+
+async function waitForForgeOnline(candidates, signal, onStatus, maxWaitMs = 95000) {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < maxWaitMs) {
+    if (signal && signal.aborted) return false;
+    for (const host of candidates) {
+      try {
+        const res = await fetchJsonWithTimeout(`${host}/sdapi/v1/options`, 1800);
+        if (res && res.ok) return true;
+      } catch (_) {}
+    }
+    const elapsedSec = Math.round((Date.now() - startedAt) / 1000);
+    if (typeof onStatus === 'function') {
+      onStatus({
+        state: 'Preparando',
+        progress: 0,
+        detail: `Iniciando o gerador de imagens em segundo plano (sem abrir navegador)… ${elapsedSec}s`
+      });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
+  return false;
+}
+
+ipcMain.handle('forge:start', async (_event, options = {}) => {
+  return startForgeBackground(options);
 });
 
 async function unloadOllamaModelsFromVram(ollamaHost) {
@@ -1217,10 +1280,53 @@ ipcMain.on('forge:txt2img', async (event, payload) => {
       unloadTextModels: unloadOllamaModelsFromVram
     });
     activeHost = prepared.host;
-  } catch (err) {
-    activeImageGens.delete(requestId);
-    if (!ctrl.signal.aborted) sendEvent('forge:error', { code: err.code || 'prepare_error', message: err.message });
-    return;
+  } catch (firstErr) {
+    let recovered = false;
+    if (
+      !ctrl.signal.aborted &&
+      firstErr &&
+      (firstErr.code === 'network_error' || firstErr.code === 'api_disabled')
+    ) {
+      const installInfo = findForgeInstall();
+      if (installInfo.installed) {
+        sendEvent('forge:status', {
+          state: 'Preparando',
+          progress: 0,
+          detail: 'Iniciando o gerador de imagens em segundo plano (sem abrir navegador)…'
+        });
+        const startRes = await startForgeBackground({
+          restartIfRunning: firstErr.code === 'api_disabled'
+        });
+        if (startRes && startRes.ok) {
+          const online = await waitForForgeOnline(
+            candidates,
+            ctrl.signal,
+            (status) => sendEvent('forge:status', status)
+          );
+          if (online && !ctrl.signal.aborted) {
+            try {
+              prepared = await require('./image-prompts').prepareImageRequest({
+                prompt, negativePrompt, forgeCandidates: candidates,
+                ollamaHost: customOllamaHost || DEFAULT_HOST, optimize: enhancePrompt !== false,
+                signal: ctrl.signal, onStatus: status => sendEvent('forge:status', status),
+                unloadTextModels: unloadOllamaModelsFromVram
+              });
+              activeHost = prepared.host;
+              recovered = true;
+            } catch (secondErr) {
+              firstErr = secondErr;
+            }
+          }
+        }
+      }
+    }
+    if (!recovered) {
+      activeImageGens.delete(requestId);
+      if (!ctrl.signal.aborted) {
+        sendEvent('forge:error', { code: firstErr.code || 'prepare_error', message: firstErr.message });
+      }
+      return;
+    }
   }
 
   if (ctrl.signal.aborted) {
