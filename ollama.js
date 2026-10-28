@@ -355,6 +355,13 @@
     return [];
   }
 
+  async function parseFile(payload) {
+    if (global.ratelDesktop && typeof global.ratelDesktop.parseFile === 'function') {
+      return global.ratelDesktop.parseFile(payload);
+    }
+    return null;
+  }
+
   async function exportChat(payload) {
     if (global.ratelDesktop && typeof global.ratelDesktop.exportChat === 'function') {
       return global.ratelDesktop.exportChat(payload);
@@ -399,11 +406,17 @@
 
   function buildMessageContent(m) {
     if (m.r === 'u' && Array.isArray(m.files) && m.files.length) {
-      const textFiles = m.files.filter((f) => !f.isImage && f.content);
-      const filesBlock = textFiles
-        .map((f) => `--- Arquivo anexado: ${f.name} ---\n${f.content}\n--- Fim de ${f.name} ---`)
+      const filesWithText = m.files.filter((f) => f && f.content);
+      const filesBlock = filesWithText
+        .map((f) => {
+          const label = f.kindBadge ? `${f.name} (${f.kindBadge})` : f.name;
+          return `--- Arquivo anexado: ${label} ---\n${f.content}\n--- Fim de ${f.name} ---`;
+        })
         .join('\n\n');
-      const baseText = m.t || (m.files.some((f) => f.isImage) ? 'Descreva e analise a imagem anexada.' : '');
+      const defaultPrompt = m.files.every((f) => f.isImage)
+        ? 'Descreva e analise detalhadamente a(s) imagem(ns) anexada(s).'
+        : 'Analise o conteúdo do(s) arquivo(s) anexado(s) e explique os pontos principais.';
+      const baseText = m.t && m.t.trim() ? m.t.trim() : defaultPrompt;
       return filesBlock ? `${filesBlock}\n\n${baseText}`.trim() : baseText;
     }
     return m.t;
@@ -548,6 +561,7 @@
     getLaunchTools,
     pickFolder,
     pickFiles,
+    parseFile,
     exportChat,
     setWindowTheme,
     launchTool,

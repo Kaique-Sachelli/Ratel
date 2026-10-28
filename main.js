@@ -562,21 +562,38 @@ ipcMain.handle('dialog:pick-folder', async (event, currentPath) => {
   return res.filePaths[0];
 });
 
-// Seletor nativo de arquivos (imagens, texto, código e dados) para anexar à conversa
+// Seletor nativo de arquivos (imagens, PDFs, Office, planilhas, ZIP, áudio, texto, código e dados) para anexar à conversa
 ipcMain.handle('dialog:pick-files', async (event) => {
   const win = BrowserWindow.fromWebContents(event.sender) || BrowserWindow.getFocusedWindow();
   const options = {
-    title: 'Anexar arquivos ou imagens à conversa',
+    title: 'Anexar arquivos, documentos ou imagens à conversa',
     buttonLabel: 'Anexar',
     properties: ['openFile', 'multiSelections'],
     filters: [
       {
-        name: 'Imagens, Textos e Código',
+        name: 'Todos os formatos suportados (Imagens, PDF, Office, ZIP, Código)',
         extensions: [
-          'png', 'jpg', 'jpeg', 'webp', 'gif',
-          'txt', 'md', 'csv', 'json', 'py', 'js', 'ts', 'jsx', 'tsx',
-          'html', 'css', 'sql', 'xml', 'yaml', 'yml', 'toml', 'ini',
+          'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'tiff', 'tif', 'ico', 'svg',
+          'pdf', 'docx', 'xlsx', 'pptx', 'odt', 'ods', 'odp', 'rtf', 'epub',
+          'zip', 'sqlite', 'sqlite3', 'db', 'wav', 'flac', 'aiff',
+          'txt', 'md', 'csv', 'tsv', 'json', 'py', 'js', 'ts', 'jsx', 'tsx',
+          'html', 'htm', 'css', 'sql', 'xml', 'yaml', 'yml', 'toml', 'ini',
           'log', 'c', 'cpp', 'h', 'java', 'cs', 'go', 'rs', 'php', 'rb', 'sh', 'bat', 'ps1'
+        ]
+      },
+      {
+        name: 'Documentos e Planilhas (PDF, Word, Excel, PowerPoint, RTF)',
+        extensions: ['pdf', 'docx', 'xlsx', 'pptx', 'odt', 'ods', 'odp', 'rtf', 'epub', 'csv', 'tsv']
+      },
+      {
+        name: 'Imagens (PNG, JPG, WEBP, GIF, BMP, TIFF, SVG)',
+        extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'tiff', 'tif', 'ico', 'svg']
+      },
+      {
+        name: 'Código, Texto, ZIP e Banco de Dados',
+        extensions: [
+          'txt', 'md', 'json', 'py', 'js', 'ts', 'jsx', 'tsx', 'html', 'css',
+          'sql', 'xml', 'yaml', 'yml', 'zip', 'sqlite', 'sqlite3', 'db', 'log'
         ]
       },
       { name: 'Todos os arquivos', extensions: ['*'] }
@@ -587,38 +604,31 @@ ipcMain.handle('dialog:pick-files', async (event) => {
     return [];
   }
 
-  const MAX_TEXT_BYTES = 250 * 1024;
-  const IMG_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
+  const { parseFileFromPath } = require('./file-reader');
   const attached = [];
   for (const fp of res.filePaths) {
     try {
-      const stat = fs.statSync(fp);
-      const rawBuf = fs.readFileSync(fp);
-      const ext = path.extname(fp).toLowerCase();
-      if (IMG_EXT.has(ext)) {
-        const mime = ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : `image/${ext.slice(1)}`;
-        const base64 = rawBuf.toString('base64');
-        attached.push({
-          name: path.basename(fp),
-          size: stat.size,
-          isImage: true,
-          base64,
-          dataUrl: `data:${mime};base64,${base64}`
-        });
-      } else {
-        const truncated = stat.size > MAX_TEXT_BYTES;
-        const content = rawBuf.subarray(0, MAX_TEXT_BYTES).toString('utf-8');
-        attached.push({
-          name: path.basename(fp),
-          size: stat.size,
-          isImage: false,
-          truncated,
-          content
-        });
-      }
+      const parsed = await parseFileFromPath(fp);
+      if (parsed) attached.push(parsed);
     } catch (_) {}
   }
   return attached;
+});
+
+ipcMain.handle('dialog:parse-file', async (_event, payload) => {
+  try {
+    const { filePath, name, buffer } = payload || {};
+    const { parseFileFromPath, parseFileFromBuffer } = require('./file-reader');
+    if (filePath && fs.existsSync(filePath)) {
+      return await parseFileFromPath(filePath, name);
+    }
+    if (buffer) {
+      return await parseFileFromBuffer({ name: name || 'arquivo', buffer: Buffer.from(buffer) });
+    }
+    return null;
+  } catch (_) {
+    return null;
+  }
 });
 
 ipcMain.handle('ollama:launch', async (_event, payload) => {
@@ -736,6 +746,28 @@ ipcMain.on('ollama:chat-stream', async (event, payload) => {
         ctrl.signal
       );
       res = fallbackAttempt.res;
+    }
+
+    // Se o modelo selecionado for puramente textual e rejeitar o campo `images` com 400/500,
+    // fazemos fallback enviando apenas o texto extraído (OCR + metadados) para não falhar.
+    if (
+      (res.status === 400 || res.status === 500) &&
+      Array.isArray(messages) &&
+      messages.some((m) => Array.isArray(m.images) && m.images.length)
+    ) {
+      const textOnlyMessages = messages.map(({ images, ...rest }) => rest);
+      const noImgAttempt = await postChatRequest(
+        candidates,
+        {
+          model,
+          messages: textOnlyMessages,
+          stream: true,
+          ...(optionsObj ? { options: optionsObj } : {}),
+          keep_alive: '30m'
+        },
+        ctrl.signal
+      );
+      res = noImgAttempt.res;
     }
   } catch (err) {
     activeStreams.delete(requestId);
@@ -1800,24 +1832,45 @@ ipcMain.handle('providers:action', async (_event, { providerId, actionType, cwd 
   }
 });
 
+function formatMessageWithFiles(m) {
+  if (!m) return '';
+  const files = Array.isArray(m.files) ? m.files.filter((f) => f && f.content) : [];
+  const filesBlock = files
+    .map((f) => {
+      const label = f.kindBadge ? `${f.name} (${f.kindBadge})` : f.name;
+      return `--- Arquivo anexado: ${label} ---\n${f.content}\n--- Fim de ${f.name} ---`;
+    })
+    .join('\n\n');
+  const baseText =
+    m.t && m.t.trim()
+      ? m.t.trim()
+      : Array.isArray(m.files) && m.files.length
+        ? 'Analise o conteúdo do(s) arquivo(s) anexado(s).'
+        : '';
+  return filesBlock ? `${filesBlock}\n\n${baseText}`.trim() : baseText;
+}
+
 function buildContextualPrompt(messages, systemPrompt, hasSession) {
-  const valid = (messages || []).filter((m) => m && typeof m.t === 'string' && m.t.trim() && !m.err);
+  const valid = (messages || []).filter(
+    (m) => m && ((typeof m.t === 'string' && m.t.trim()) || (Array.isArray(m.files) && m.files.length)) && !m.err
+  );
   if (!valid.length) return '';
   const lastUser = valid[valid.length - 1];
+  const lastUserText = formatMessageWithFiles(lastUser);
 
   // Se o provedor já mantém sessão contínua (--resume), enviamos apenas a mensagem atual
   if (hasSession || valid.length === 1) {
-    return systemPrompt ? `[Instruções do projeto: ${systemPrompt}]\n\n${lastUser.t}` : lastUser.t;
+    return systemPrompt ? `[Instruções do projeto: ${systemPrompt}]\n\n${lastUserText}` : lastUserText;
   }
 
   // Caso contrário, consolida os últimos turnos para preservar o contexto da conversa (RF09)
   const historySlice = valid.slice(-8, -1);
   const historyText = historySlice
-    .map((m) => `${m.r === 'u' ? 'Usuário' : 'Assistente'}: ${m.t}`)
+    .map((m) => `${m.r === 'u' ? 'Usuário' : 'Assistente'}: ${formatMessageWithFiles(m)}`)
     .join('\n\n');
 
   const prefix = systemPrompt ? `[Instruções do projeto: ${systemPrompt}]\n\n` : '';
-  return `${prefix}Contexto recente da conversa:\n${historyText}\n\nPedido atual do usuário:\n${lastUser.t}`;
+  return `${prefix}Contexto recente da conversa:\n${historyText}\n\nPedido atual do usuário:\n${lastUserText}`;
 }
 
 ipcMain.on('providers:chat-stream', async (event, payload) => {

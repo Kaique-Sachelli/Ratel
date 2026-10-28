@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('ratelDesktop', {
   pickFolder: (currentPath) => ipcRenderer.invoke('dialog:pick-folder', currentPath),
   pickAgentFolder: (currentPath) => ipcRenderer.invoke('files:pick-folder', currentPath),
   pickFiles: () => ipcRenderer.invoke('dialog:pick-files'),
+  parseFile: (payload) => ipcRenderer.invoke('dialog:parse-file', payload),
   exportChat: (payload) => ipcRenderer.invoke('dialog:export-chat', payload),
   setWindowTheme: (theme) => ipcRenderer.send('window:set-theme', theme),
   setWindowMode: (advanced) => ipcRenderer.send('window:set-mode', advanced),

@@ -193,7 +193,28 @@ if (matchMedia('(max-width:760px)').matches) S.closed = true;
 const save = () => {
   try {
     localStorage.setItem(K, JSON.stringify(S));
-  } catch (e) {}
+  } catch (e) {
+    try {
+      const compactChats = (S.chats || []).map((c, cIdx) => ({
+        ...c,
+        msgs: (c.msgs || []).map((m, mIdx, arr) => {
+          if (!Array.isArray(m.files) || !m.files.length) return m;
+          const isRecent = cIdx === 0 && mIdx >= arr.length - 4;
+          return {
+            ...m,
+            files: m.files.map((f) => ({
+              name: f.name,
+              size: f.size,
+              isImage: f.isImage,
+              kindBadge: f.kindBadge,
+              content: f.content ? f.content.slice(0, isRecent ? 45000 : 8000) : undefined
+            }))
+          };
+        })
+      }));
+      localStorage.setItem(K, JSON.stringify({ ...S, chats: compactChats }));
+    } catch (_) {}
+  }
   if (window.ratelDesktop && typeof window.ratelDesktop.saveState === 'function') {
     window.ratelDesktop.saveState(S).catch(() => {});
   }
@@ -403,8 +424,8 @@ const msg = (m, idx, arr) => {
         ? `<div class="msg-files">${m.files
             .map((f) =>
               f.isImage && (f.dataUrl || f.base64)
-                ? `<img class="msg-img" src="${f.dataUrl || 'data:image/png;base64,' + f.base64}" alt="${esc(f.name)}" title="${esc(f.name)} (${formatBytesShort(f.size)})">`
-                : `<span class="att-pill"><span>${esc(f.name)}</span><small>${formatBytesShort(f.size)}</small></span>`
+                ? `<img class="msg-img" src="${f.dataUrl || 'data:image/png;base64,' + f.base64}" alt="${esc(f.name)}" title="${esc(f.name)} · ${esc(f.kindBadge || 'Imagem')} (${formatBytesShort(f.size)})">`
+                : `<span class="att-pill"><span>${esc(f.name)}</span><small>${esc(f.kindBadge ? f.kindBadge + ' · ' : '')}${formatBytesShort(f.size)}</small></span>`
             )
             .join('')}</div>`
         : '';
@@ -495,7 +516,7 @@ function renderAttachments() {
           f.isImage && (f.dataUrl || f.base64)
             ? `<img class="att-thumb" src="${f.dataUrl || 'data:image/png;base64,' + f.base64}" alt="${esc(f.name)}">`
             : ''
-        }<span>${esc(f.name)}</span><small>${formatBytesShort(f.size)}</small><button type="button" data-act="rmatt" data-idx="${idx}" aria-label="Remover anexo">×</button></span>`
+        }<span>${esc(f.name)}</span><small>${esc(f.kindBadge ? f.kindBadge + ' · ' : '')}${formatBytesShort(f.size)}</small><button type="button" data-act="rmatt" data-idx="${idx}" aria-label="Remover anexo">×</button></span>`
     )
     .join('');
 }
@@ -1847,11 +1868,25 @@ function applySlashCommand(idx) {
   ta.selectionStart = ta.selectionEnd = ta.value.length;
 }
 
-function readFileAsAttachment(file) {
+async function readFileAsAttachment(file) {
+  if (!file) return null;
+  if (typeof OllamaClient.parseFile === 'function') {
+    try {
+      const filePath = file.path || '';
+      const ab = !filePath && typeof file.arrayBuffer === 'function' ? await file.arrayBuffer() : null;
+      const parsed = await OllamaClient.parseFile({
+        name: file.name || `print-${Date.now()}.png`,
+        filePath,
+        buffer: ab ? new Uint8Array(ab) : null
+      });
+      if (parsed) return parsed;
+    } catch (_) {}
+  }
+
   return new Promise((resolve) => {
     const isImg =
       (file.type && file.type.startsWith('image/')) ||
-      /\.(png|jpe?g|webp|gif)$/i.test(file.name || '');
+      /\.(png|jpe?g|webp|gif|bmp|tiff?|ico)$/i.test(file.name || '');
     if (isImg) {
       const reader = new FileReader();
       reader.onload = () => {
@@ -2374,6 +2409,11 @@ const A = {
       renderAttachments();
       sync();
       $('#in').focus();
+      toast(
+        files.length === 1
+          ? `Arquivo “${files[0].name}” pronto para leitura pela IA.`
+          : `${files.length} arquivos anexados e prontos para leitura.`
+      );
     }
   },
   rmatt: (b) => {
@@ -2506,36 +2546,56 @@ document.addEventListener('dragover', (e) => {
 document.addEventListener('drop', async (e) => {
   e.preventDefault();
   if (!e.dataTransfer || !e.dataTransfer.files || !e.dataTransfer.files.length) return;
-  for (const file of e.dataTransfer.files) {
+  const dropped = Array.from(e.dataTransfer.files);
+  toast(dropped.length > 1 ? `Lendo ${dropped.length} arquivos…` : `Lendo “${dropped[0].name}”…`);
+  let added = 0;
+  for (const file of dropped) {
     const att = await readFileAsAttachment(file);
-    if (att) pendingFiles.push(att);
+    if (att) {
+      pendingFiles.push(att);
+      added++;
+    }
   }
   renderAttachments();
   sync();
   $('#in').focus();
+  if (added > 0) {
+    toast(added === 1 ? 'Arquivo anexado à mensagem.' : `${added} arquivos anexados à mensagem.`);
+  }
 });
 
 $('#in').addEventListener('paste', async (e) => {
-  const items = e.clipboardData && e.clipboardData.items;
-  if (!items) return;
-  let addedImage = false;
-  for (const item of items) {
-    if (item.type && item.type.startsWith('image/')) {
-      e.preventDefault();
-      const file = item.getAsFile();
-      if (file) {
-        const att = await readFileAsAttachment(file);
-        if (att) {
-          pendingFiles.push(att);
-          addedImage = true;
-        }
+  const cb = e.clipboardData;
+  if (!cb) return;
+  const filesToProcess = [];
+  if (cb.files && cb.files.length) {
+    filesToProcess.push(...Array.from(cb.files));
+  } else if (cb.items) {
+    for (const item of cb.items) {
+      if (item.kind === 'file') {
+        const f = item.getAsFile();
+        if (f) filesToProcess.push(f);
       }
     }
   }
-  if (addedImage) {
+  if (!filesToProcess.length) return;
+  e.preventDefault();
+  let added = 0;
+  for (const file of filesToProcess) {
+    const att = await readFileAsAttachment(file);
+    if (att) {
+      pendingFiles.push(att);
+      added++;
+    }
+  }
+  if (added > 0) {
     renderAttachments();
     sync();
-    toast('Imagem colada e anexada à mensagem.');
+    toast(
+      added === 1
+        ? `“${pendingFiles[pendingFiles.length - 1].name}” colado e anexado à mensagem.`
+        : `${added} arquivos colados e anexados à mensagem.`
+    );
   }
 });
 
