@@ -1280,12 +1280,21 @@ ipcMain.on('forge:txt2img', async (event, payload) => {
     prompt,
     negativePrompt,
     enhancePrompt = true,
+    qualityMode = 'comum',
     width = 512,
     height = 512,
     steps = 20,
     cfgScale = 7,
     seed = -1
   } = payload || {};
+  const isPro = qualityMode === 'pro';
+  const baseWidth = Number(width) || 512;
+  const baseHeight = Number(height) || 512;
+  const firstPassSteps = isPro ? Math.max(28, Number(steps) || 28) : Number(steps) || 20;
+  const secondPassSteps = isPro ? 14 : 0;
+  const hrScale = isPro ? 1.5 : 1;
+  const finalWidth = isPro ? Math.round(baseWidth * hrScale) : baseWidth;
+  const finalHeight = isPro ? Math.round(baseHeight * hrScale) : baseHeight;
 
   const { candidates } = resolveCandidateHosts(customForgeHost || DEFAULT_FORGE_HOST);
   const ctrl = new AbortController();
@@ -1368,10 +1377,13 @@ ipcMain.on('forge:txt2img', async (event, payload) => {
 
   // Etapa 2: Gerando (inicia polling de progresso e envia POST /sdapi/v1/txt2img)
   generation.phase = 'image';
+  const optPrefix = prepared.optimization.method === 'ollama' ? 'Prompt detalhado pelo Qwen. ' : prepared.optimization.reason + ' ';
   sendEvent('forge:status', {
-    state: 'Gerando',
+    state: isPro ? 'Gerando Pro (1ª passada)' : 'Gerando',
     progress: 0,
-    detail: `${prepared.optimization.method === 'ollama' ? 'Prompt detalhado pelo Qwen. ' : prepared.optimization.reason + ' '}Gerando imagem ${width}×${height} (${steps} passos)…`
+    detail: isPro
+      ? `${optPrefix}Modo Pro: 1ª passada na GPU (${baseWidth}×${baseHeight}, ${firstPassSteps} passos) + 2ª passada Hires.fix (${finalWidth}×${finalHeight}, ${secondPassSteps} passos)…`
+      : `${optPrefix}Gerando imagem ${baseWidth}×${baseHeight} (${firstPassSteps} passos)…`
   });
 
   const pollTimer = setInterval(async () => {
@@ -1382,13 +1394,25 @@ ipcMain.on('forge:txt2img', async (event, payload) => {
       if (pData && typeof pData.progress === 'number' && pData.progress > 0) {
         const pct = Math.min(99, Math.round(pData.progress * 100));
         const step = pData.state && pData.state.sampling_step ? pData.state.sampling_step : null;
-        const totalSteps = pData.state && pData.state.sampling_steps ? pData.state.sampling_steps : steps;
+        const totalSteps = pData.state && pData.state.sampling_steps ? pData.state.sampling_steps : firstPassSteps;
+        const jobNo = pData.state && typeof pData.state.job_no === 'number' ? pData.state.job_no : 0;
+        const isSecondPass = isPro && (jobNo >= 1 || pct > 66);
+        const stateLabel = isPro
+          ? isSecondPass
+            ? 'Refinando Pro (2ª passada)'
+            : 'Gerando Pro (1ª passada)'
+          : 'Gerando';
+        const passDesc = isPro
+          ? isSecondPass
+            ? `Refinando detalhes na GPU (2ª passada ${finalWidth}×${finalHeight})`
+            : `1ª passada na GPU (base ${baseWidth}×${baseHeight})`
+          : 'Gerando';
         sendEvent('forge:status', {
-          state: 'Gerando',
+          state: stateLabel,
           progress: pct,
           step,
           totalSteps,
-          detail: step ? `Gerando · passo ${step}/${totalSteps} (${pct}%)` : `Gerando · ${pct}%`
+          detail: step ? `${passDesc} · passo ${step}/${totalSteps} (${pct}%)` : `${passDesc} · ${pct}%`
         });
       }
     } catch (_) {}
@@ -1397,13 +1421,29 @@ ipcMain.on('forge:txt2img', async (event, payload) => {
   const reqBody = {
     prompt: prepared.prompt,
     negative_prompt: prepared.negativePrompt,
-    width: Number(width) || 512,
-    height: Number(height) || 512,
-    steps: Number(steps) || 20,
-    cfg_scale: Number(cfgScale) || 7,
+    width: baseWidth,
+    height: baseHeight,
+    steps: firstPassSteps,
+    cfg_scale: isPro ? 7.5 : Number(cfgScale) || 7,
     batch_size: 1,
     n_iter: 1,
-    seed: typeof seed === 'number' ? seed : -1
+    seed: typeof seed === 'number' ? seed : -1,
+    ...(isPro
+      ? {
+          sampler_name: 'DPM++ 2M',
+          scheduler: 'Karras',
+          enable_hr: true,
+          hr_scale: hrScale,
+          hr_upscaler: 'Latent (bicubic antialiased)',
+          hr_second_pass_steps: secondPassSteps,
+          denoising_strength: 0.45,
+          hr_sampler_name: 'DPM++ 2M',
+          hr_scheduler: 'Karras',
+          hr_cfg: 7.5,
+          hr_checkpoint_name: 'Use same checkpoint',
+          hr_additional_modules: ['Use same choices']
+        }
+      : {})
   };
 
   let res = null;
@@ -1498,9 +1538,15 @@ ipcMain.on('forge:txt2img', async (event, payload) => {
       negativePrompt: reqBody.negative_prompt,
       model: resolvedModel,
       params: {
-        width: reqBody.width,
-        height: reqBody.height,
+        width: finalWidth,
+        height: finalHeight,
+        baseWidth,
+        baseHeight,
         steps: reqBody.steps,
+        hrSteps: secondPassSteps,
+        qualityMode: isPro ? 'pro' : 'comum',
+        passes: isPro ? 2 : 1,
+        sampler: isPro ? 'DPM++ 2M Karras' : 'Euler',
         cfg_scale: reqBody.cfg_scale,
         batch_size: 1,
         n_iter: 1,

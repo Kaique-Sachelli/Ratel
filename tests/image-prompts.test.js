@@ -128,4 +128,21 @@ test('pipeline real do processo principal envia prompt refinado ao Forge e retor
   const done=sent.find(item=>item.channel==='forge:done')?.data;
   assert.ok(done);assert.equal(done.originalPrompt,original);assert.equal(done.optimization.method,'ollama');
   assert.equal(done.prompt,output);assert.equal(done.params.seed,123);assert.ok(fs.existsSync(done.filePath));
+  assert.equal(done.params.qualityMode,'comum');assert.equal(done.params.passes,1);
+
+  sent.length=0;
+  await events.get('forge:txt2img')({sender:{isDestroyed:()=>false,send:(channel,data)=>sent.push({channel,data})}}, {requestId:'test-image-pro',prompt:original,qualityMode:'pro'});
+  assert.equal(generationPayload.enable_hr,true);
+  assert.equal(generationPayload.hr_scale,1.5);
+  assert.equal(generationPayload.hr_second_pass_steps,14);
+  assert.equal(generationPayload.hr_cfg,7.5);
+  assert.deepEqual(generationPayload.hr_additional_modules,['Use same choices']);
+  assert.equal(generationPayload.sampler_name,'DPM++ 2M');
+  assert.equal(generationPayload.scheduler,'Karras');
+  const donePro=sent.find(item=>item.channel==='forge:done')?.data;
+  assert.ok(donePro);
+  assert.equal(donePro.params.qualityMode,'pro');
+  assert.equal(donePro.params.passes,2);
+  assert.equal(donePro.params.width,768);
+  assert.equal(donePro.params.height,768);
 });

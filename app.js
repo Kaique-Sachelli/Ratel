@@ -115,6 +115,7 @@ const seed = () => ({
   compare: false,
   think: false,
   imageMode: false,
+  imageQuality: 'comum',
   tempMode: 'equilibrado',
   ollamaHost: OllamaClient.DEFAULT_HOST,
   forgeHost: ForgeClient.DEFAULT_HOST,
@@ -437,9 +438,17 @@ const msg = (m, idx, arr) => {
     const g = m.genImg;
     if (g.state === 'Concluído' && g.fileUrl) {
       const p = g.params || {};
-      const metaLine = `${g.model || 'SD 1.5'} · ${p.width || 512}×${p.height || 512} · ${p.steps || 20} passos · seed ${p.seed ?? -1}`;
-      const promptDetails = `<details class="gen-prompt"><summary>Ver prompt enviado ao gerador</summary><p><strong>Seu pedido:</strong> ${esc(g.originalPrompt || g.prompt || '')}</p><p><strong>Prompt utilizado:</strong> ${esc(g.prompt || '')}</p><p><strong>Evitar:</strong> ${esc(g.negativePrompt || '(nenhum)')}</p><small>${esc(g.optimization?.method === 'ollama' ? 'Detalhado pelo Qwen local.' : g.optimization?.reason || 'Prompt original.')}</small></details>`;
-      return `<div class="m a">${LOGO(28)}<div class="m-wrap"><div class="gen-card"><div class="gen-head"><span class="gen-badge"><span class="d"></span>Concluído</span><small class="gen-meta">${esc(m.dur || '')}</small></div><img class="gen-img" src="${esc(g.fileUrl)}" alt="${esc(g.prompt || 'Imagem gerada')}"><div class="gen-meta">${esc(metaLine)}</div>${promptDetails}<div class="gen-acts"><button type="button" class="ghost" data-act="savegenimg" data-idx="${idx}">Salvar</button><button type="button" class="ghost" data-act="regenimg" data-idx="${idx}">Gerar novamente</button></div></div></div></div>`;
+      const isProImg = p.qualityMode === 'pro' || p.passes === 2;
+      const modeBadge = isProImg ? 'Concluído · PRO (2 passadas GPU)' : 'Concluído · Comum';
+      const stepsInfo = isProImg
+        ? `${p.steps || 28} + ${p.hrSteps || 14} passos (2 passadas Hires.fix)`
+        : `${p.steps || 20} passos (1 passada)`;
+      const metaLine = `${g.model || 'SD 1.5'} · ${p.width || 512}×${p.height || 512} · ${stepsInfo} · seed ${p.seed ?? -1}`;
+      const promptDetails = `<details class="gen-prompt"><summary>Ver prompt enviado ao gerador</summary><p><strong>Seu pedido:</strong> ${esc(g.originalPrompt || g.prompt || '')}</p><p><strong>Prompt utilizado:</strong> ${esc(g.prompt || '')}</p><p><strong>Evitar:</strong> ${esc(g.negativePrompt || '(nenhum)')}</p><small>${esc(g.optimization?.method === 'ollama' ? 'Detalhado pelo Qwen local.' : g.optimization?.reason || 'Prompt original.')}${isProImg ? ' · Renderizado em 2 passadas na GPU (DPM++ 2M Karras + Hires.fix).' : ''}</small></details>`;
+      const upgradeProBtn = !isProImg
+        ? `<button type="button" class="ghost" data-act="regenimgpro" data-idx="${idx}" title="Passar 2 vezes na placa de vídeo (Hires.fix 768×768) para refinar texturas e detalhes">✨ Gerar em Pro (2 passadas)</button>`
+        : '';
+      return `<div class="m a">${LOGO(28)}<div class="m-wrap"><div class="gen-card"><div class="gen-head"><span class="gen-badge"><span class="d"></span>${esc(modeBadge)}</span><small class="gen-meta">${esc(m.dur || '')}</small></div><img class="gen-img" src="${esc(g.fileUrl)}" alt="${esc(g.prompt || 'Imagem gerada')}"><div class="gen-meta">${esc(metaLine)}</div>${promptDetails}<div class="gen-acts"><button type="button" class="ghost" data-act="savegenimg" data-idx="${idx}">Salvar</button><button type="button" class="ghost" data-act="regenimg" data-idx="${idx}">Gerar novamente</button>${upgradeProBtn}</div></div></div></div>`;
     }
     if (g.state === 'Erro') {
       const startBtnLabel = g.needsRestart ? 'Reiniciar gerador de imagens' : 'Iniciar gerador de imagens';
@@ -533,14 +542,29 @@ function renderThinkAndCompareButtons() {
   if (enhanceCheckbox) enhanceCheckbox.checked = S.enhanceImagePrompt !== false;
   const imgBtn = $('#img-btn');
   const imgDot = $('#img-dot');
+  const imgQualBtn = $('#img-quality-btn');
+  const imgQualDot = $('#img-quality-dot');
+  const imgQualLbl = $('#img-quality-lbl');
+  const isProQuality = S.imageQuality === 'pro';
   const ta = $('#in');
   if (imgBtn && imgDot) {
     imgBtn.classList.toggle('on', Boolean(S.imageMode));
     imgDot.className = 'd' + (S.imageMode ? '' : ' l');
   }
+  if (imgQualBtn && imgQualDot && imgQualLbl) {
+    imgQualBtn.hidden = !S.imageMode;
+    imgQualBtn.classList.toggle('on', isProQuality);
+    imgQualDot.className = 'd' + (isProQuality ? '' : ' l');
+    imgQualLbl.textContent = isProQuality ? 'Pro · 2× GPU' : 'Comum';
+    imgQualBtn.title = isProQuality
+      ? 'Modo Pro ativo (2 passadas na GPU: 512×512 + Hires.fix 768×768). Clique para voltar ao modo Comum.'
+      : 'Modo Comum ativo (1 passada rápida 512×512). Clique para ativar o modo Pro (2 passadas na GPU com mais detalhes).';
+  }
   if (ta) {
     ta.placeholder = S.imageMode
-      ? 'Descreva a imagem para gerar no Forge (ex: a cozy cabin beside a lake, sunset, digital painting)'
+      ? isProQuality
+        ? 'Descreva a imagem para gerar em modo Pro (2 passadas na GPU · 768×768 com refino de detalhes)'
+        : 'Descreva a imagem para gerar no Forge (ex: uma cabana aconchegante ao pôr do sol)'
       : 'Pergunte qualquer coisa ao Ratel (ou digite / para atalhos)';
   }
 
@@ -1683,7 +1707,9 @@ function streamAssistantReply(c) {
   });
 }
 
-function streamForgeImage(c, promptText) {
+function streamForgeImage(c, promptText, qualityOverride) {
+  const activeQuality = qualityOverride || S.imageQuality || 'comum';
+  const isPro = activeQuality === 'pro';
   busy = true;
   requestStartTime = Date.now();
   sync();
@@ -1692,7 +1718,7 @@ function streamForgeImage(c, promptText) {
 
   $('#col').insertAdjacentHTML(
     'beforeend',
-    `<div class="m a" id="typ">${LOGO(28)}<div class="m-wrap"><div class="gen-card"><div class="gen-head"><span class="gen-badge"><span class="d"></span><span id="gen-state-lbl">Preparando</span></span><small class="gen-meta" id="gen-dur">0,0 s</small></div><div class="gen-meta" id="gen-detail">Liberando memória da GPU (VRAM) antes de gerar…</div><div class="pull-bar"><div class="pull-fill" id="gen-fill" style="width:6%"></div></div><div class="gen-acts"><button type="button" class="cancel-inline" data-act="cancel">Cancelar geração</button></div></div></div></div>`
+    `<div class="m a" id="typ">${LOGO(28)}<div class="m-wrap"><div class="gen-card"><div class="gen-head"><span class="gen-badge"><span class="d"></span><span id="gen-state-lbl">${isPro ? 'Preparando Pro (2× GPU)' : 'Preparando'}</span></span><small class="gen-meta" id="gen-dur">0,0 s</small></div><div class="gen-meta" id="gen-detail">Liberando memória da GPU (VRAM) antes de gerar…</div><div class="pull-bar"><div class="pull-fill" id="gen-fill" style="width:6%"></div></div><div class="gen-acts"><button type="button" class="cancel-inline" data-act="cancel">Cancelar geração</button></div></div></div></div>`
   );
   scrollEnd();
 
@@ -1707,10 +1733,11 @@ function streamForgeImage(c, promptText) {
   abortCurrentStream = ForgeClient.generateImage({
     prompt: promptText,
     enhancePrompt: S.enhanceImagePrompt !== false,
+    qualityMode: activeQuality,
     width: 512,
     height: 512,
-    steps: 20,
-    cfgScale: 7,
+    steps: isPro ? 28 : 20,
+    cfgScale: isPro ? 7.5 : 7,
     seed: -1,
     ollamaHost: S.ollamaHost,
     onStatus: (st) => {
@@ -1940,8 +1967,21 @@ const A = {
     $('#in').focus();
     toast(
       S.imageMode
-        ? 'Modo Imagem ativado: descreva o que deseja e o Forge gerará a imagem em 512×512.'
+        ? S.imageQuality === 'pro'
+          ? 'Modo Imagem Pro ativo: a imagem passará 2 vezes pela GPU (512×512 + Hires.fix 768×768).'
+          : 'Modo Imagem ativado: descreva o que deseja (use o botão Comum / Pro para escolher entre 1 ou 2 passadas na GPU).'
         : 'Modo Imagem desativado: voltando ao chat de texto.'
+    );
+  },
+  toggleimgquality: () => {
+    S.imageQuality = S.imageQuality === 'pro' ? 'comum' : 'pro';
+    save();
+    renderThinkAndCompareButtons();
+    $('#in').focus();
+    toast(
+      S.imageQuality === 'pro'
+        ? 'Qualidade Pro ativada (2× GPU): 1ª passada cria a estrutura em 512×512 e a 2ª passada (Hires.fix) refina texturas, luz e nitidez em 768×768!'
+        : 'Qualidade Comum ativada: geração rápida em 1 passada na GPU (512×512).'
     );
   },
   startimg: () => {
@@ -1949,7 +1989,7 @@ const A = {
     save();
     renderThinkAndCompareButtons();
     $('#in').focus();
-    toast('Modo Imagem ativado! Descreva a imagem no campo abaixo e envie.');
+    toast('Modo Imagem ativado! Escolha Comum ou Pro abaixo e descreva a imagem.');
   },
   savegenimg: async (b) => {
     const c = cur();
@@ -1973,6 +2013,18 @@ const A = {
     const m = c && c.msgs ? c.msgs[idx] : null;
     if (!c || !m || !m.genImg || !m.genImg.prompt) return;
     streamForgeImage(c, m.genImg.originalPrompt || m.genImg.prompt);
+  },
+  regenimgpro: (b) => {
+    if (busy) return;
+    const c = cur();
+    const idx = Number(b.dataset.idx);
+    const m = c && c.msgs ? c.msgs[idx] : null;
+    if (!c || !m || !m.genImg || !m.genImg.prompt) return;
+    S.imageQuality = 'pro';
+    save();
+    renderThinkAndCompareButtons();
+    toast('Gerando versão Pro com 2 passadas na placa de vídeo (Hires.fix 768×768)…');
+    streamForgeImage(c, m.genImg.originalPrompt || m.genImg.prompt, 'pro');
   },
   startforge: async (b) => {
     const restartIfRunning = b && b.dataset.restart === '1';
