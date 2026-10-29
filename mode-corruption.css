@@ -1,4 +1,4 @@
-/* A slow, reversible corruption reveal. Only manual mode changes animate. */
+/* Explosão de Haki do Conquistador (Conqueror's Haki) — revelação reversível ao dar duplo clique no ícone central */
 :root[data-mode-corrupting]::view-transition-group(root),
 :root[data-mode-corrupting]::view-transition-old(root),
 :root[data-mode-corrupting]::view-transition-new(root){
@@ -6,7 +6,7 @@
 }
 :root[data-mode-corrupting]::view-transition-image-pair(root){
   isolation:isolate;
-  background:repeating-linear-gradient(108deg,#ff4056 0 5px,#9e1738 5px 7px);
+  background:radial-gradient(circle,#ff1a40 0%,#050507 48%,#ff2048 100%);
 }
 :root[data-mode-corrupting]::view-transition-old(root){z-index:1;opacity:1}
 :root[data-mode-corrupting]::view-transition-new(root){z-index:2;opacity:1}
@@ -14,11 +14,224 @@
 :root[data-mode-corrupting="leave"]::view-transition-new(root){z-index:1}
 :root[data-mode-corrupting] body,:root[data-mode-corrupting] #app *{transition:none!important}
 :root[data-mode-corrupting] #app{pointer-events:none;user-select:none}
+
 #ratel-mode-snapshot{position:fixed;inset:0;z-index:2147483500;overflow:hidden;pointer-events:none;font:15px/1.55 Manrope,system-ui,sans-serif}
 #ratel-mode-snapshot>.app{height:100%;width:100%}
 #ratel-mode-snapshot .agent-studio:not([hidden]){display:flex!important}
 #ratel-mode-snapshot *{animation-play-state:paused!important;transition:none!important}
+
 .mode-corruption-edge{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2147483501;overflow:hidden}
-.mode-corruption-edge path{fill:none;stroke:#ff4056;stroke-width:4;stroke-linejoin:round;filter:drop-shadow(0 0 6px #ff204a88)}
+.mode-corruption-edge path{fill:none;stroke:#ff1a40;stroke-width:5;stroke-linejoin:round}
 .mode-corruption-announcer{position:fixed;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;pointer-events:none}
-@media(prefers-reduced-motion:reduce){.mode-corruption-edge{display:none}}
+
+/* Overlay da Explosão de Haki do Conquistador (100% acelerado por GPU, sem blur filters pesados) */
+.haki-explosion-overlay{
+  position:fixed;
+  inset:0;
+  width:100vw;
+  height:100vh;
+  pointer-events:none;
+  z-index:2147483640;
+  overflow:hidden;
+  will-change:transform;
+  animation:haki-overlay-shake 10s linear both;
+}
+
+.haki-svg{
+  width:100%;
+  height:100%;
+  display:block;
+}
+
+/* Selo rúnico carmesim giratório */
+.haki-seal{
+  will-change:transform,opacity;
+  animation:haki-seal-spin 10s cubic-bezier(.22,.61,.36,1) both;
+}
+.haki-seal-ring{
+  fill:none;
+  stroke:#ff244c;
+  stroke-width:2.4;
+  opacity:.85;
+}
+.haki-seal-inner{
+  stroke-width:1.8;
+  stroke-dasharray:8 5;
+}
+.haki-seal-outer{
+  stroke-width:1.5;
+  stroke-dasharray:18 10;
+  opacity:.65;
+}
+.haki-seal-runes{
+  fill:none;
+  stroke:#ff4064;
+  stroke-width:2;
+  stroke-linecap:round;
+  opacity:.82;
+}
+
+/* Ondas de choque concêntricas */
+.haki-wave{
+  fill:none;
+  stroke:#fff0f3;
+  stroke-width:4.5;
+  opacity:0;
+  will-change:transform,opacity;
+}
+.haki-wave-1{animation:haki-shockwave 2.6s cubic-bezier(.16,1,.3,1) 0.25s infinite}
+.haki-wave-2{animation:haki-shockwave 2.6s cubic-bezier(.16,1,.3,1) 1.05s infinite;stroke:#ff2952}
+.haki-wave-3{animation:haki-shockwave 2.6s cubic-bezier(.16,1,.3,1) 1.85s infinite}
+.haki-wave-4{animation:haki-shockwave 2.2s cubic-bezier(.16,1,.3,1) 0.65s infinite;stroke:#050507;stroke-width:2.8}
+
+/* Relâmpagos Negros e Vermelhos do Haki do Conquistador */
+.haki-bolts-aura{
+  fill:none;
+  stroke:#ff143b;
+  stroke-width:12;
+  stroke-linecap:round;
+  stroke-linejoin:bevel;
+  stroke-dasharray:1600;
+  stroke-dashoffset:1600;
+  opacity:.92;
+  animation:haki-bolts-surge 10s linear both;
+}
+.haki-bolts-core{
+  fill:none;
+  stroke:#050507;
+  stroke-width:5;
+  stroke-linecap:round;
+  stroke-linejoin:bevel;
+  stroke-dasharray:1600;
+  stroke-dashoffset:1600;
+  animation:haki-bolts-surge 10s linear both;
+}
+.haki-bolts-spark{
+  fill:none;
+  stroke:#ffb3c1;
+  stroke-width:1.4;
+  stroke-linecap:round;
+  stroke-linejoin:bevel;
+  stroke-dasharray:1600;
+  stroke-dashoffset:1600;
+  animation:haki-bolts-surge 10s linear both,haki-spark-flicker .18s steps(2) infinite;
+}
+
+/* Linhas radiais de impacto (Speed-lines) */
+.haki-speedlines path{
+  fill:none;
+  stroke:rgba(255,36,76,.48);
+  stroke-width:1.8;
+  stroke-dasharray:45 140;
+  animation:haki-speedlines-burst 10s linear both;
+}
+
+/* Olho Vermelho Desperto + Clarão Central */
+.haki-eye-group{
+  will-change:transform,opacity;
+  animation:haki-eye-pulse 10s ease-in-out both;
+}
+.haki-core-flare{
+  animation:haki-flare-burst 10s ease-in-out both;
+}
+.haki-eye-sclera{
+  fill:#fff5f7;
+  stroke:#160004;
+  stroke-width:3;
+}
+.haki-eye-iris{
+  stroke:#2b0007;
+  stroke-width:1.8;
+}
+.haki-eye-pupil{
+  fill:#050507;
+  transform-box:fill-box;
+  transform-origin:center;
+  animation:haki-pupil-contract 10s ease-in-out both;
+}
+.haki-eye-glint{
+  fill:#ffffff;
+  opacity:.92;
+}
+
+@keyframes haki-seal-spin{
+  0%{transform:scale(.25) rotate(0deg);opacity:0}
+  8%{transform:scale(1.05) rotate(28deg);opacity:1}
+  50%{transform:scale(1.45) rotate(160deg);opacity:.95}
+  88%{transform:scale(1.85) rotate(290deg);opacity:.85}
+  100%{transform:scale(2.2) rotate(340deg);opacity:0}
+}
+
+@keyframes haki-shockwave{
+  0%{transform:scale(.4);opacity:.95;stroke-width:6}
+  75%{opacity:.55;stroke-width:2.2}
+  100%{transform:scale(36);opacity:0;stroke-width:.6}
+}
+
+@keyframes haki-bolts-surge{
+  0%{stroke-dashoffset:1600;opacity:0}
+  6%{stroke-dashoffset:900;opacity:1}
+  16%{stroke-dashoffset:0;opacity:.95}
+  24%{opacity:.45}
+  32%{stroke-dashoffset:0;opacity:1}
+  48%{opacity:.6}
+  58%{stroke-dashoffset:0;opacity:1}
+  74%{opacity:.55}
+  84%{stroke-dashoffset:0;opacity:1}
+  94%{opacity:.65}
+  100%{stroke-dashoffset:0;opacity:0}
+}
+
+@keyframes haki-spark-flicker{
+  0%,100%{opacity:.95}
+  50%{opacity:.25}
+}
+
+@keyframes haki-speedlines-burst{
+  0%,8%{opacity:0;stroke-dashoffset:220}
+  14%{opacity:.9;stroke-dashoffset:0}
+  30%{opacity:.25}
+  56%{opacity:.85;stroke-dashoffset:-180}
+  75%{opacity:.3}
+  86%{opacity:.95;stroke-dashoffset:-360}
+  100%{opacity:0}
+}
+
+@keyframes haki-eye-pulse{
+  0%{transform:scale(.2);opacity:0}
+  7%{transform:scale(1.18);opacity:1}
+  14%{transform:scale(.96);opacity:1}
+  55%{transform:scale(1.12);opacity:1}
+  85%{transform:scale(1.28);opacity:.95}
+  100%{transform:scale(1.65);opacity:0}
+}
+
+@keyframes haki-flare-burst{
+  0%,100%{transform:scale(.5);opacity:.2}
+  12%,58%,86%{transform:scale(2.8);opacity:1}
+  28%,72%{transform:scale(1.1);opacity:.45}
+}
+
+@keyframes haki-pupil-contract{
+  0%,100%{transform:scaleX(1.3) scaleY(.85)}
+  12%,58%,86%{transform:scaleX(.45) scaleY(1.18)}
+  32%,72%{transform:scaleX(.85) scaleY(1)}
+}
+
+@keyframes haki-overlay-shake{
+  0%,100%{transform:translate(0,0)}
+  11%{transform:translate(-5px,3px)}
+  12%{transform:translate(6px,-4px)}
+  13%{transform:translate(-3px,2px)}
+  14%{transform:translate(0,0)}
+  57%{transform:translate(5px,4px)}
+  58%{transform:translate(-6px,-3px)}
+  59%{transform:translate(0,0)}
+  85%{transform:translate(-6px,4px)}
+  86%{transform:translate(6px,-5px)}
+  87%{transform:translate(0,0)}
+}
+
+@media(prefers-reduced-motion:reduce){
+  .mode-corruption-edge,.haki-explosion-overlay{display:none}
+}

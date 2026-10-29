@@ -1235,9 +1235,27 @@ function applyInterfaceMode() {
   document.documentElement.dataset.mode = S.advancedMode ? 'advanced' : 'standard';
   document.querySelectorAll('[data-advanced-only]').forEach(el => { el.hidden = !S.advancedMode; });
   document.querySelectorAll('[data-standard-only]').forEach(el => { el.hidden = S.advancedMode; });
-  $('#mode-switch').setAttribute('aria-pressed', String(S.advancedMode));
-  $('#mode-switch').title = S.advancedMode ? 'Voltar ao modo padrão' : 'Ativar visual preto e vermelho e ferramentas avançadas';
-  $('#mode-description').textContent = S.advancedMode ? 'Ativo · voltar ao modo padrão' : 'Ativar ferramentas avançadas';
+  const heroIcon = $('#hl');
+  const brandIcon = $('#lg');
+  const modeHint = S.advancedMode
+    ? 'Modo Dark ativo · Clique 2 vezes para voltar ao modo padrão'
+    : 'Clique 2 vezes para despertar o Modo Dark';
+  if (heroIcon) {
+    heroIcon.setAttribute('aria-pressed', String(S.advancedMode));
+    heroIcon.title = modeHint;
+  }
+  if (brandIcon) {
+    brandIcon.title = modeHint;
+  }
+  const legacySwitch = $('#mode-switch');
+  if (legacySwitch) {
+    legacySwitch.setAttribute('aria-pressed', String(S.advancedMode));
+    legacySwitch.title = modeHint;
+  }
+  const legacyDesc = $('#mode-description');
+  if (legacyDesc) {
+    legacyDesc.textContent = S.advancedMode ? 'Ativo · voltar ao modo padrão' : 'Ativar ferramentas avançadas';
+  }
   if (appliedWindowMode !== S.advancedMode) {
     window.ratelDesktop?.setWindowMode?.(S.advancedMode);
     appliedWindowMode = S.advancedMode;
@@ -2368,10 +2386,11 @@ const A = {
     applyInterfaceMode();
     save();
   },
-  advancedmode: () => {
+  advancedmode: (originEl) => {
     if (busy) { toast('Aguarde ou cancele a resposta atual antes de trocar de modo.'); return; }
     if (window.RatelModeTransition?.active) return;
     const toDark = !S.advancedMode;
+    const originNode = (originEl && originEl.getBoundingClientRect ? originEl : null) || $('#hl') || $('#lg');
     const commit = () => {
       if (!S.advancedMode && !ProviderManager.isAgentModel(model())) S.lastStandardModel = model();
       S.advancedMode = toDark;
@@ -2382,9 +2401,9 @@ const A = {
     };
     const onFinish = () => {
       refreshOllama(false);
-      toast(S.advancedMode ? 'Modo Dark ativo. Agentes locais e ferramentas avançadas liberados.' : 'Modo padrão restaurado.');
+      toast(S.advancedMode ? 'Modo Dark despertado! Agentes locais e ferramentas avançadas liberados.' : 'Modo padrão restaurado.');
     };
-    if (window.RatelModeTransition) window.RatelModeTransition.run({toDark,origin:$('#mode-switch'),commit,onFinish});
+    if (window.RatelModeTransition) window.RatelModeTransition.run({toDark,origin:originNode,commit,onFinish});
     else { commit(); onFinish(); }
   },
   side: () => {
@@ -2497,6 +2516,8 @@ const A = {
     else $('#toast').classList.remove('on');
   }
 };
+const act = A;
+window.RatelToggleDark = () => A.advancedmode($('#hl') || $('#lg'));
 
 document.addEventListener('click', (e) => {
   if (!e.target.closest('.pw')) {
@@ -2775,6 +2796,48 @@ $('#q').addEventListener('input', renderList);
 
 $('#lg').innerHTML = LOGO(32);
 $('#hl').innerHTML = LOGO(60);
+
+window.toggleDark = window.RatelToggleDark = (origin) => A.advancedmode(origin || $('#hl') || $('#lg'));
+
+let lastMascotClick = 0;
+function handleMascotTrigger(target) {
+  const origin = target || $('#hl') || $('#lg');
+  A.advancedmode(origin);
+}
+
+document.addEventListener('click', (e) => {
+  const mascot = e.target.closest('#hl, #lg, .brand, [data-rive-slot*="mascot"]');
+  if (!mascot) return;
+  const now = Date.now();
+  if (now - lastMascotClick < 650) {
+    lastMascotClick = 0;
+    e.preventDefault();
+    e.stopPropagation();
+    handleMascotTrigger(mascot);
+  } else {
+    lastMascotClick = now;
+  }
+});
+
+document.addEventListener('dblclick', (e) => {
+  const mascot = e.target.closest('#hl, #lg, .brand, [data-rive-slot*="mascot"]');
+  if (mascot) {
+    lastMascotClick = 0;
+    e.preventDefault();
+    e.stopPropagation();
+    handleMascotTrigger(mascot);
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') {
+    const active = document.activeElement;
+    if (active && (active.id === 'hl' || active.id === 'lg')) {
+      e.preventDefault();
+      handleMascotTrigger(active);
+    }
+  }
+});
 
 if (window.RatelVoice && typeof window.RatelVoice.onChange === 'function') {
   window.RatelVoice.onChange((vState) => {

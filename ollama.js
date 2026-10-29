@@ -132,6 +132,7 @@
       });
     }
 
+    const isNativeEngine = version && /llama\.cpp/i.test(String(version));
     return {
       status: 'online',
       online: true,
@@ -139,13 +140,15 @@
       models,
       runningModels: activeRun,
       version,
-      badgeText: 'Ollama conectado',
+      badgeText: isNativeEngine ? 'Qwen Nativo conectado' : 'Ollama conectado',
       badgeSub: countLabel,
       diagnosis: {
-        title: 'Ollama conectado e funcionando',
-        whatHappened: version
-          ? `Conectado ao Ollama (versão ${version}) em ${hostUsed}.`
-          : `Conectado ao servidor local do Ollama em ${hostUsed}.`,
+        title: isNativeEngine ? 'Motor nativo llama.cpp ativo (sem Ollama)' : 'Ollama conectado e funcionando',
+        whatHappened: isNativeEngine
+          ? `Ratel executando modelos GGUF diretamente na GPU via ${version} em ${hostUsed}, sem depender do Ollama.`
+          : version
+            ? `Conectado ao Ollama (versão ${version}) em ${hostUsed}.`
+            : `Conectado ao servidor local do Ollama em ${hostUsed}.`,
         steps
       }
     };

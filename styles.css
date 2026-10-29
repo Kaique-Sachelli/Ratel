@@ -646,6 +646,27 @@ aside {
   color: var(--mu);
 }
 
+#hl, #lg {
+  cursor: pointer;
+  user-select: none;
+  -webkit-app-region: no-drag;
+  border-radius: 16px;
+  transition: transform .22s var(--ease-out), filter .25s var(--ease-out);
+}
+
+#hl svg, #lg svg {
+  pointer-events: none;
+}
+
+#hl:hover, #lg:hover {
+  transform: scale(1.06);
+  filter: drop-shadow(0 0 14px rgba(var(--accent-rgb), .42));
+}
+
+#hl:active, #lg:active {
+  transform: scale(.95);
+}
+
 .hh svg {
   animation: float 6s ease-in-out infinite;
 }

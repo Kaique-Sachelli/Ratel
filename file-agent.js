@@ -74,7 +74,7 @@ async function runFileAgent({ root, backupDir, model = 'qwen3.5:4b', host = 'htt
   throw new Error('Limite de etapas atingido. As operações já confirmadas foram mantidas; continue com um pedido menor.');
 }
 
-function registerFileAgent({ app, ipcMain, BrowserWindow, dialog, shell, productivity }) {
+function registerFileAgent({ app, ipcMain, BrowserWindow, dialog, shell, productivity, getDefaultHost }) {
   const active = new Map();
   const authorized = new Map();
   function windowFor(sender) { return BrowserWindow.fromWebContents(sender) || BrowserWindow.getFocusedWindow(); }
@@ -124,7 +124,8 @@ function registerFileAgent({ app, ipcMain, BrowserWindow, dialog, shell, product
       const journal=productivity?.get();
       if (journal && !journal.data.roots.some(r=>r.path===root)) throw Error('Acesso revogado. Selecione a pasta novamente.');
       taskId=journal?.taskStart({root,prompt:[...(messages||[])].reverse().find(m=>m.r==='u')?.t,model:subModel});
-      const meta = await runFileAgent({ root, backupDir: path.join(app.getPath('userData'), 'file-agent-backups'), model: subModel, host, messages, systemPrompt, signal: ctrl.signal,
+      const resolvedHost = typeof getDefaultHost === 'function' ? getDefaultHost() || host : host;
+      const meta = await runFileAgent({ root, backupDir: path.join(app.getPath('userData'), 'file-agent-backups'), model: subModel, host: resolvedHost, messages, systemPrompt, signal: ctrl.signal,
         journal,
         onProgress: progress=>journal?.taskUpdate(taskId,{...progress,status:'running'}),
         beforeTool: name=>{if(journal?.policy(root,name)==='deny')throw Error('Ferramenta bloqueada nas permissões: '+name);},

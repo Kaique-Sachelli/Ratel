@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Ratel</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500&family=Newsreader:wght@400;500&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500&family=Newsreader:wght@400;500&display=swap" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="agent-studio.css">
   <link rel="stylesheet" href="mode-corruption.css">
@@ -23,11 +23,6 @@
       <input id="q" class="sr" type="search" placeholder="Buscar conversas" aria-label="Buscar conversas">
       <button class="ghost" type="button" id="productivity-open">Ferramentas do Ratel <small>Ctrl+K</small></button>
       <button class="ghost memory-nav" type="button" data-memory="open">Memórias</button>
-      <button class="mode-switch" id="mode-switch" type="button" data-act="advancedmode" aria-pressed="false" title="Ativar visual preto e vermelho e ferramentas avançadas">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 2 4 14h7l-.5 8L20 10h-7z"/></svg>
-        <span><strong>Modo Dark</strong><small id="mode-description">Ativar ferramentas avançadas</small></span>
-        <span class="mode-track" aria-hidden="true"></span>
-      </button>
       <button class="studio-nav" id="studio-nav" data-studio="open" data-advanced-only hidden type="button"><span aria-hidden="true">◈</span><span>Central do Agente<small>Missões, oportunidades e atividade</small></span><span class="studio-nav-dot" id="studio-nav-dot" aria-hidden="true"></span></button>
       <div class="list" id="list"></div>
       <button class="st" id="st-btn" data-act="status" type="button" aria-label="Ver status do Ollama">
@@ -59,7 +54,7 @@
 
       <div class="stage">
         <div class="hh">
-          <span id="hl" data-rive-slot="mascot-hero"></span>
+          <span id="hl" data-rive-slot="mascot-hero" role="button" tabindex="0" aria-pressed="false" title="Clique 2 vezes para despertar o Modo Dark"></span>
           <h1>Por onde começamos?</h1>
           <p id="sub"></p>
         </div>

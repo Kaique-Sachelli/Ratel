@@ -5,9 +5,11 @@ const os = require('os');
 const zlib = require('zlib');
 const { pathToFileURL } = require('url');
 const { execFile, spawn } = require('child_process');
+const { LlamaEngine } = require('./llama-engine');
 
 const DEFAULT_HOST = 'http://127.0.0.1:11434';
 const DEFAULT_FORGE_HOST = 'http://127.0.0.1:7860';
+const llamaEngine = new LlamaEngine({ rootDir: __dirname });
 const activeStreams = new Map();
 const activePulls = new Map();
 const activeImageGens = new Map();
@@ -269,6 +271,25 @@ async function fetchModelContextLength(host, modelName, digest) {
 }
 
 ipcMain.handle('ollama:check', async (_event, customHost) => {
+  // Prioriza o motor nativo llama.cpp embutido no Ratel (independe do aplicativo Ollama)
+  if (llamaEngine.isAvailable()) {
+    try {
+      const bridgeHost = await llamaEngine.startBridgeServer();
+      const nativeModels = llamaEngine.discoverModels();
+      const runningModels = llamaEngine.getRunningModels();
+      return {
+        online: true,
+        installed: true,
+        status: 'online',
+        engine: 'llama.cpp',
+        host: bridgeHost,
+        models: nativeModels,
+        runningModels,
+        version: 'llama.cpp nativo (sem Ollama)'
+      };
+    } catch (_) {}
+  }
+
   const { rawHost, candidates } = resolveCandidateHosts(customHost);
 
   for (const host of candidates) {
@@ -347,6 +368,12 @@ ipcMain.handle('ollama:check', async (_event, customHost) => {
 });
 
 ipcMain.handle('ollama:unload', async (_event, customHost) => {
+  let unloadedCount = 0;
+  try {
+    const nativeUnload = await llamaEngine.unload();
+    if (nativeUnload && nativeUnload.count) unloadedCount += nativeUnload.count;
+  } catch (_) {}
+
   const { candidates } = resolveCandidateHosts(customHost);
   for (const host of candidates) {
     try {
@@ -363,16 +390,21 @@ ipcMain.handle('ollama:unload', async (_event, customHost) => {
             body: JSON.stringify({ model: name, messages: [], keep_alive: 0 }),
             signal: AbortSignal.timeout(8000)
           });
+          unloadedCount++;
         }
       }
-      return { ok: true, count: running.length };
+      return { ok: true, count: unloadedCount };
     } catch (_) {}
   }
-  return { ok: false };
+  return { ok: unloadedCount > 0 || llamaEngine.isAvailable(), count: unloadedCount };
 });
 
 ipcMain.handle('ollama:warmup', async (_event, { host: customHost, model }) => {
   if (!model) return false;
+  if (llamaEngine.canServeModel(model)) {
+    llamaEngine.ensureRunning(model).catch(() => {});
+    return true;
+  }
   const { candidates } = resolveCandidateHosts(customHost);
   for (const host of candidates) {
     try {
@@ -716,8 +748,55 @@ ipcMain.on('ollama:chat-stream', async (event, payload) => {
   const ctrl = new AbortController();
   activeStreams.set(requestId, ctrl);
 
-  let res = null;
   const wantThink = Boolean(think);
+
+  // Caminho 1: Motor nativo llama.cpp (roda modelos GGUF locais como qwen3.5:4b direto na GPU sem precisar do Ollama)
+  if (llamaEngine.canServeModel(model)) {
+    try {
+      await llamaEngine.streamChat({
+        model,
+        messages,
+        think: wantThink,
+        temperature: typeof temperature === 'number' ? temperature : undefined,
+        signal: ctrl.signal,
+        onChunk: ({ content, thinking }) => {
+          if ((content || thinking) && !event.sender.isDestroyed()) {
+            event.sender.send('ollama:chat-chunk', {
+              requestId,
+              content: content || '',
+              thinking: thinking || ''
+            });
+          }
+        },
+        onDone: ({ promptTokens, completionTokens, totalTokens }) => {
+          activeStreams.delete(requestId);
+          if (!event.sender.isDestroyed()) {
+            event.sender.send('ollama:chat-done', {
+              requestId,
+              promptTokens,
+              completionTokens,
+              totalTokens
+            });
+          }
+        }
+      });
+      return;
+    } catch (err) {
+      activeStreams.delete(requestId);
+      if (err && err.name === 'AbortError') return;
+      if (!event.sender.isDestroyed()) {
+        event.sender.send('ollama:chat-error', {
+          requestId,
+          code: 'stream_error',
+          status: err && err.status ? err.status : 500,
+          message: err ? err.message : 'Erro no motor nativo llama.cpp'
+        });
+      }
+      return;
+    }
+  }
+
+  let res = null;
   const optionsObj = typeof temperature === 'number' ? { temperature } : undefined;
 
   try {
@@ -909,6 +988,14 @@ ipcMain.on('ollama:chat-abort', (_event, requestId) => {
 });
 
 ipcMain.handle('ollama:start', async () => {
+  if (llamaEngine.isAvailable()) {
+    try {
+      await llamaEngine.startBridgeServer();
+      llamaEngine.ensureRunning().catch(() => {});
+      return { ok: true, engine: 'llama.cpp' };
+    } catch (_) {}
+  }
+
   const cliInfo = await findOllamaBinary();
   if (!cliInfo.installed || !cliInfo.binPath) {
     return { ok: false, reason: 'not_installed' };
@@ -1248,6 +1335,12 @@ ipcMain.handle('forge:start', async (_event, options = {}) => {
 });
 
 async function unloadOllamaModelsFromVram(ollamaHost) {
+  let unloaded = 0;
+  try {
+    const res = await llamaEngine.unload();
+    if (res && res.count) unloaded += res.count;
+  } catch (_) {}
+
   const { candidates } = resolveCandidateHosts(ollamaHost || DEFAULT_HOST);
   for (const host of candidates) {
     try {
@@ -1264,12 +1357,13 @@ async function unloadOllamaModelsFromVram(ollamaHost) {
             body: JSON.stringify({ model: name, messages: [], keep_alive: 0 }),
             signal: AbortSignal.timeout(8000)
           }).catch(() => {});
+          unloaded++;
         }
       }
-      return running.length;
+      return unloaded;
     } catch (_) {}
   }
-  return 0;
+  return unloaded;
 }
 
 ipcMain.on('forge:txt2img', async (event, payload) => {
@@ -1312,11 +1406,15 @@ ipcMain.on('forge:txt2img', async (event, payload) => {
     }
   };
 
+  const effectiveOllamaHost = llamaEngine.isAvailable()
+    ? llamaEngine.getBridgeHost()
+    : (customOllamaHost || DEFAULT_HOST);
+
   let prepared;
   try {
     prepared = await require('./image-prompts').prepareImageRequest({
       prompt, negativePrompt, forgeCandidates: candidates,
-      ollamaHost: customOllamaHost || DEFAULT_HOST, optimize: enhancePrompt !== false,
+      ollamaHost: effectiveOllamaHost, optimize: enhancePrompt !== false,
       signal: ctrl.signal, onStatus: status => sendEvent('forge:status', status),
       unloadTextModels: unloadOllamaModelsFromVram
     });
@@ -1348,7 +1446,7 @@ ipcMain.on('forge:txt2img', async (event, payload) => {
             try {
               prepared = await require('./image-prompts').prepareImageRequest({
                 prompt, negativePrompt, forgeCandidates: candidates,
-                ollamaHost: customOllamaHost || DEFAULT_HOST, optimize: enhancePrompt !== false,
+                ollamaHost: effectiveOllamaHost, optimize: enhancePrompt !== false,
                 signal: ctrl.signal, onStatus: status => sendEvent('forge:status', status),
                 unloadTextModels: unloadOllamaModelsFromVram
               });
@@ -1428,20 +1526,20 @@ ipcMain.on('forge:txt2img', async (event, payload) => {
     batch_size: 1,
     n_iter: 1,
     seed: typeof seed === 'number' ? seed : -1,
+    enable_hr: Boolean(isPro),
+    hr_checkpoint_name: 'Use same checkpoint',
+    hr_additional_modules: ['Use same choices'],
     ...(isPro
       ? {
           sampler_name: 'DPM++ 2M',
           scheduler: 'Karras',
-          enable_hr: true,
           hr_scale: hrScale,
           hr_upscaler: 'Latent (bicubic antialiased)',
           hr_second_pass_steps: secondPassSteps,
           denoising_strength: 0.45,
           hr_sampler_name: 'DPM++ 2M',
           hr_scheduler: 'Karras',
-          hr_cfg: 7.5,
-          hr_checkpoint_name: 'Use same checkpoint',
-          hr_additional_modules: ['Use same choices']
+          hr_cfg: 7.5
         }
       : {})
   };
@@ -1608,7 +1706,15 @@ ipcMain.handle('forge:save-image', async (event, { sourcePath, prompt }) => {
 
 const activeProviderProcesses = new Map();
 const productivityManager = require('./productivity-store').registerProductivity({ app, ipcMain, BrowserWindow, dialog, shell });
-require('./file-agent').registerFileAgent({ app, ipcMain, BrowserWindow, dialog, shell, productivity: productivityManager });
+require('./file-agent').registerFileAgent({
+  app,
+  ipcMain,
+  BrowserWindow,
+  dialog,
+  shell,
+  productivity: productivityManager,
+  getDefaultHost: () => (llamaEngine.isAvailable() ? llamaEngine.getBridgeHost() : DEFAULT_HOST)
+});
 const memoryManager = require('./memory-store').registerMemory({ app, ipcMain, BrowserWindow, dialog, shell });
 const studioManager = require('./agent-studio').registerAgentStudio({ app, ipcMain, BrowserWindow, dialog, powerMonitor,
   checkCompute: () => {
@@ -1829,17 +1935,25 @@ async function detectAntigravityProvider() {
   };
 }
 
+let cachedProvidersResult = null;
+let cachedProvidersAt = 0;
+
 ipcMain.handle('providers:check', async () => {
+  if (cachedProvidersResult && Date.now() - cachedProvidersAt < 60000) {
+    return cachedProvidersResult;
+  }
   const [claude, codex, qwen, antigravity] = await Promise.all([
     detectClaudeProvider(),
     detectCodexProvider(),
     detectQwenProvider(),
     detectAntigravityProvider()
   ]);
-  return {
+  cachedProvidersResult = {
     providers: { claude, codex, qwen, antigravity },
     list: [claude, codex, qwen, antigravity]
   };
+  cachedProvidersAt = Date.now();
+  return cachedProvidersResult;
 });
 
 ipcMain.handle('providers:action', async (_event, { providerId, actionType, cwd }) => {
@@ -2543,7 +2657,7 @@ function createWindow() {
     titleBarStyle: 'hidden',
     titleBarOverlay: colors,
     autoHideMenuBar: true,
-    show: false,
+    show: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -2566,14 +2680,30 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'index.html'));
 
   win.once('ready-to-show', () => {
-    win.show();
+    win.show?.();
+    win.focus?.();
   });
 }
 
 app.whenReady().then(async () => {
   if (!gotTheLock) return;
-  try { await memoryManager.start(); } catch (err) { console.error('Sincronização do cofre:', err.message); }
   createWindow();
+
+  // Inicializa serviços de fundo sem bloquear a abertura imediata da janela
+  Promise.resolve()
+    .then(async () => {
+      if (llamaEngine.isAvailable()) {
+        try {
+          await llamaEngine.startBridgeServer();
+        } catch (_) {}
+      }
+      try {
+        await memoryManager.start();
+      } catch (err) {
+        console.error('Sincronização do cofre:', err.message);
+      }
+    })
+    .catch(() => {});
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -2581,6 +2711,7 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => {
+  llamaEngine.shutdown().catch(() => {});
   for (const [id, child] of activeProviderProcesses.entries()) {
     if (child && child.pid) killProcessTree(child.pid);
     activeProviderProcesses.delete(id);
