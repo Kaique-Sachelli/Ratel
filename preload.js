@@ -24,6 +24,21 @@ contextBridge.exposeInMainWorld('ratelDesktop', {
   getLaunchTools: () => ipcRenderer.invoke('ollama:tools'),
   pickFolder: (currentPath) => ipcRenderer.invoke('dialog:pick-folder', currentPath),
   pickAgentFolder: (currentPath) => ipcRenderer.invoke('files:pick-folder', currentPath),
+  builderCreateWorkspace: (appName) => ipcRenderer.invoke('builder:create-workspace', appName),
+  builderReadProject: (rootPath) => ipcRenderer.invoke('builder:read-project', rootPath),
+  builderOpenFolder: (targetPath) => ipcRenderer.invoke('builder:open-folder', targetPath),
+  onBuilderFileChanged: (callback) => {
+    const listener = (_event, data) => callback(data);
+    ipcRenderer.on('builder:file-changed', listener);
+    return () => ipcRenderer.removeListener('builder:file-changed', listener);
+  },
+  converterPickFiles: () => ipcRenderer.invoke('converter:pick-files'),
+  converterInspectPaths: (filePaths) => ipcRenderer.invoke('converter:inspect-paths', filePaths),
+  converterPickOutputDir: (currentDir) => ipcRenderer.invoke('converter:pick-output-dir', currentDir),
+  converterConvertFile: (payload) => ipcRenderer.invoke('converter:convert', payload),
+  converterInspectFile: (filePath) => ipcRenderer.invoke('converter:inspect-file', filePath),
+  converterRevealFile: (targetPath) => ipcRenderer.invoke('converter:reveal-file', targetPath),
+  converterOpenFile: (targetPath) => ipcRenderer.invoke('converter:open-file', targetPath),
   pickFiles: () => ipcRenderer.invoke('dialog:pick-files'),
   parseFile: (payload) => ipcRenderer.invoke('dialog:parse-file', payload),
   exportChat: (payload) => ipcRenderer.invoke('dialog:export-chat', payload),

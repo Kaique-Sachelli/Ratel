@@ -347,7 +347,7 @@ class LlamaEngine {
       '--port',
       String(this.serverPort),
       '-c',
-      '3072',
+      '16384',
       '-ngl',
       '99',
       '--no-warmup',
@@ -527,6 +527,7 @@ class LlamaEngine {
       messages: openAiMessages,
       stream: true,
       stream_options: { include_usage: true },
+      max_tokens: -1,
       chat_template_kwargs: {
         enable_thinking: Boolean(think)
       }
@@ -712,7 +713,9 @@ class LlamaEngine {
       openAiBody.temperature = options.temperature;
     }
     if (typeof options.num_predict === 'number') {
-      openAiBody.max_tokens = options.num_predict;
+      openAiBody.max_tokens = options.num_predict <= 0 ? -1 : options.num_predict;
+    } else {
+      openAiBody.max_tokens = -1;
     }
 
     const upstream = await fetch(`http://127.0.0.1:${this.serverPort}/v1/chat/completions`, {

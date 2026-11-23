@@ -38,7 +38,10 @@
  function drawBadge(){const task=[...data.tasks].reverse().find(t=>['running','waiting'].includes(t.status));badge.hidden=!task;badge.textContent=task?(states[task.status]+' · '+task.label):'';}
  function renderTasks(){
   const c=title('Cada etapa, à vista','Missões de pesquisa retomam do último ponto salvo. Tarefas de arquivos interrompidas reabrem o pedido para você revisar antes de continuar.');
-  c.append(button('Abrir Central do Agente',()=>{if(!S.advancedMode)throw Error('Ative o Modo Dark para abrir a Central do Agente.');close();$p('studio-nav').click();}));
+  c.append(
+   button('Abrir Central do Agente',()=>{if(!S.advancedMode)throw Error('Ative o Modo Dark para abrir a Central do Agente.');close();$p('studio-nav').click();}),
+   button('Abrir Funções Extras & Conversor',()=>{if(!S.advancedMode)throw Error('Ative o Modo Dark para abrir as Funções Extras.');close();$p('extras-nav').click();})
+  );
   if(!data.tasks.length)card(c,'Nenhuma tarefa de arquivos ainda','Escolha o agente “Arquivos do PC” e envie um pedido. As etapas e as alterações aparecerão aqui.');
   for(const t of [...data.tasks].reverse()){
    const box=card(c,states[t.status]||t.status,t.prompt);box.append(node('small',t.root+' · '+time(t.updatedAt),'rt-muted'));

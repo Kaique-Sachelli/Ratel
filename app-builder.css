@@ -1,0 +1,246 @@
+/* ============================================================================
+   Ratel App Builder & Live Preview Styles
+   ============================================================================ */
+
+/* Quando o preview está ativo, o app adota o modo split */
+.app.with-builder #main {
+  flex: 0 0 45%;
+  max-width: 45%;
+  min-width: 380px;
+  border-right: 1px solid var(--bd);
+  transition: flex 0.25s var(--ease-out), max-width 0.25s var(--ease-out);
+}
+
+.app.with-builder .cw {
+  max-width: 100%;
+}
+
+/* Painel de Live Preview */
+.builder-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 320px;
+  background: var(--bg);
+  position: relative;
+  overflow: hidden;
+  animation: builder-fade-in 0.25s var(--ease-out);
+  z-index: 10;
+}
+
+@keyframes builder-fade-in {
+  from { opacity: 0; transform: translateX(16px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+.builder-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 14px;
+  background: var(--s1);
+  border-bottom: 1px solid var(--bd);
+  gap: 12px;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.builder-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.builder-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ok, #58B88D);
+  box-shadow: 0 0 8px var(--ok, #58B88D);
+  flex-shrink: 0;
+}
+
+.builder-status-dot.building {
+  background: var(--mel);
+  box-shadow: 0 0 10px var(--mel);
+  animation: pulse 1.2s infinite;
+}
+
+.builder-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--tx);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.builder-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.builder-btn {
+  background: transparent;
+  border: 1px solid var(--bd);
+  color: var(--mu);
+  border-radius: var(--r-sm, 8px);
+  padding: 5px 9px;
+  font-size: 12px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: all 0.18s ease;
+}
+
+.builder-btn:hover {
+  background: var(--s2);
+  color: var(--tx);
+  border-color: var(--mel);
+}
+
+.builder-btn.active {
+  background: var(--s2);
+  color: var(--mel);
+  border-color: var(--mel);
+  font-weight: 600;
+}
+
+.builder-stage {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #090706;
+  position: relative;
+  overflow: hidden;
+  padding: 12px;
+}
+
+:root[data-theme="light"] .builder-stage {
+  background: #E8E5DF;
+}
+
+.builder-frame-container {
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  background: #FFFFFF;
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: width 0.3s var(--ease-out), max-width 0.3s var(--ease-out);
+}
+
+.builder-frame-container.device-mobile {
+  width: 375px;
+  max-width: 375px;
+  height: 94%;
+  border: 8px solid #1F1B18;
+  border-radius: 36px;
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.6);
+}
+
+.builder-frame-container.device-tablet {
+  width: 100%;
+  max-width: 768px;
+  height: 96%;
+  border: 8px solid #1F1B18;
+  border-radius: 20px;
+}
+
+.builder-iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #FFFFFF;
+  display: block;
+}
+
+/* Empty / Starter placeholder no preview */
+.builder-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: var(--mu);
+  padding: 32px;
+  gap: 12px;
+  height: 100%;
+  width: 100%;
+  background: var(--s1);
+  border-radius: 12px;
+}
+
+.builder-empty[hidden],
+.builder-frame-container[hidden] {
+  display: none !important;
+}
+
+.builder-empty h4 {
+  font-size: 16px;
+  color: var(--tx);
+  margin: 0;
+}
+
+.builder-empty p {
+  font-size: 13px;
+  max-width: 320px;
+  line-height: 1.5;
+  margin: 0;
+}
+
+.builder-empty-action {
+  margin-top: 8px;
+  background: var(--mel);
+  color: #14110F;
+  border: 0;
+  border-radius: 999px;
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+
+.builder-empty-action:hover {
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+}
+
+.builder-empty-action:active {
+  transform: translateY(1px);
+}
+
+.builder-actions-overlay {
+  position: absolute;
+  bottom: 24px;
+  right: 24px;
+  display: flex;
+  gap: 8px;
+  z-index: 20;
+}
+
+/* Badge no Chat para avisar que o App Builder está ativo */
+.builder-chat-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: rgba(var(--accent-rgb, 232, 163, 23), 0.1);
+  border: 1px solid var(--mel);
+  border-radius: 8px;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  color: var(--tx);
+}
+
+.builder-chat-banner strong {
+  color: var(--mel);
+}

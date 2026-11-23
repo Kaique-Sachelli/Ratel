@@ -34,8 +34,12 @@
     const enabled=!!S.advancedMode;
     if(!enabled && S.workspace==='studio'){S.workspace='chat';save();}
     const open=enabled && S.workspace==='studio';
-    el('agent-studio').hidden=!open;el('main').hidden=open;
+    const extrasOpen=enabled && S.workspace==='extras';
+    el('agent-studio').hidden=!open;
+    if(el('extra-tools'))el('extra-tools').hidden=!extrasOpen;
+    el('main').hidden=open||extrasOpen;
     el('studio-nav').classList.toggle('on',open);
+    if(el('extras-nav'))el('extras-nav').classList.toggle('on',extrasOpen);
     if(open && !loaded)load();
   }
   function close() {if(S.workspace==='studio'){S.workspace='chat';save();}syncMode();}

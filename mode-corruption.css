@@ -17,7 +17,8 @@
 
 #ratel-mode-snapshot{position:fixed;inset:0;z-index:2147483500;overflow:hidden;pointer-events:none;font:15px/1.55 Manrope,system-ui,sans-serif}
 #ratel-mode-snapshot>.app{height:100%;width:100%}
-#ratel-mode-snapshot .agent-studio:not([hidden]){display:flex!important}
+#ratel-mode-snapshot .agent-studio:not([hidden]),
+#ratel-mode-snapshot .extra-tools:not([hidden]){display:flex!important}
 #ratel-mode-snapshot *{animation-play-state:paused!important;transition:none!important}
 
 .mode-corruption-edge{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2147483501;overflow:hidden}

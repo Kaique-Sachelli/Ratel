@@ -1716,6 +1716,7 @@ require('./file-agent').registerFileAgent({
   getDefaultHost: () => (llamaEngine.isAvailable() ? llamaEngine.getBridgeHost() : DEFAULT_HOST)
 });
 const memoryManager = require('./memory-store').registerMemory({ app, ipcMain, BrowserWindow, dialog, shell });
+require('./file-converter').registerFileConverter({ app, ipcMain, BrowserWindow, dialog, shell });
 const studioManager = require('./agent-studio').registerAgentStudio({ app, ipcMain, BrowserWindow, dialog, powerMonitor,
   checkCompute: () => {
     if (activeImageGens.size || activeStreams.size || activeProviderProcesses.size) throw new Error('Há outra IA trabalhando no Ratel. Aguarde ou cancele essa tarefa e depois retome a missão.');

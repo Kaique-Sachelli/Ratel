@@ -1219,7 +1219,7 @@ async function refreshOllama(showFeedback = false) {
 
 // Keep the standard chat usable when reopening a conversation that used an agent.
 function normalizeModeModels() {
-  if (S.advancedMode) return;
+  if (S.advancedMode || (typeof RatelAppBuilder !== 'undefined' && RatelAppBuilder.isActive())) return;
   const regular = MODELS.filter(m => !ProviderManager.isAgentModel(m[0]));
   const fallback = regular.find(m => m[0] === S.lastStandardModel)?.[0]
     || regular.find(m => m[1] !== 'nuvem')?.[0] || regular[0]?.[0] || 'qwen3.5:4b';
@@ -1262,6 +1262,7 @@ function applyInterfaceMode() {
   }
   OllamaClient.setWindowTheme(S.theme);
   window.RatelAgentStudio?.syncMode();
+  window.RatelExtraTools?.syncMode();
 }
 
 function renderAll() {
@@ -1351,6 +1352,7 @@ function cancelMessage() {
 
 function openChat(id) {
   window.RatelAgentStudio?.close();
+  window.RatelExtraTools?.close();
   editingMsgIdx = null;
   S.active = id;
   normalizeModeModels();
@@ -1358,15 +1360,22 @@ function openChat(id) {
   save();
   renderAll();
   $('#in').focus();
+  if (typeof RatelAppBuilder !== 'undefined' && RatelAppBuilder.isActive()) {
+    RatelAppBuilder.syncWithChat(cur());
+  }
 }
 
 function newChat() {
   window.RatelAgentStudio?.close();
+  window.RatelExtraTools?.close();
   editingMsgIdx = null;
   S.active = null;
   if (innerWidth <= 760) S.closed = true;
   renderAll();
   $('#in').focus();
+  if (typeof RatelAppBuilder !== 'undefined' && RatelAppBuilder.isActive()) {
+    RatelAppBuilder.syncWithChat(null);
+  }
 }
 
 function del(id) {
@@ -1423,19 +1432,21 @@ function dispatchModelStream(options) {
 }
 
 function dispatchModelWithoutMemory({ modelName, messages, systemPrompt, sessionId, onChunk, onDone, onError }) {
-  if (ProviderManager.isAgentModel(modelName) && !S.advancedMode) {
+  if (ProviderManager.isAgentModel(modelName) && !S.advancedMode && !(typeof RatelAppBuilder !== 'undefined' && RatelAppBuilder.isActive())) {
     let cancelled = false;
     queueMicrotask(() => { if (!cancelled && onError) onError({ message: 'Ative o Modo Dark para usar agentes locais.' }); });
     return () => { cancelled = true; };
   }
   if (ProviderManager.isAgentModel(modelName)) {
+    const activeChat = cur();
+    const chatCwd = activeChat?.builderRoot || activeChat?.agentRoot || S.agentRoot;
     return ProviderManager.streamAgentChat({
       model: modelName,
       subModel: getAppModelId(ProviderManager.getProviderId(modelName)),
       messages,
       systemPrompt,
       sessionId,
-      cwd: modelName === 'agent:files' ? S.agentRoot : S.launchCwd,
+      cwd: modelName === 'agent:files' ? chatCwd : S.launchCwd,
       host: S.ollamaHost,
       onChunk,
       onDone,
@@ -1487,7 +1498,11 @@ function streamComparisonReply(c) {
   scrollEnd();
 
   const projObj = c.project ? S.projects.find((p) => p.id === c.project) : null;
-  const systemPrompt = projObj && projObj.prompt ? projObj.prompt : '';
+  let systemPrompt = projObj && projObj.prompt ? projObj.prompt : '';
+  if (typeof RatelAppBuilder !== 'undefined' && RatelAppBuilder.isActive() && c.model === 'agent:files') {
+    const builderGuide = 'Modo Ratel App Builder: Você está construindo ou aprimorando uma aplicação web nesta pasta. Crie ou edite index.html, styles.css e script.js usando HTML5 semântico, CSS moderno e responsivo e JavaScript interativo. Cada alteração é renderizada em tempo real no preview do usuário.';
+    systemPrompt = systemPrompt ? `${systemPrompt}\n\n${builderGuide}` : builderGuide;
+  }
 
   let textA = '';
   let textB = '';
@@ -1640,7 +1655,11 @@ function streamAssistantReply(c) {
   }, 100);
 
   const projObj = c.project ? S.projects.find((p) => p.id === c.project) : null;
-  const systemPrompt = projObj && projObj.prompt ? projObj.prompt : '';
+  let systemPrompt = projObj && projObj.prompt ? projObj.prompt : '';
+  if (typeof RatelAppBuilder !== 'undefined' && RatelAppBuilder.isActive() && c.model === 'agent:files') {
+    const builderGuide = 'Modo Ratel App Builder: Você está construindo ou aprimorando uma aplicação web nesta pasta. Crie ou edite index.html, styles.css e script.js usando HTML5 semântico, CSS moderno e responsivo e JavaScript interativo. Cada alteração é renderizada em tempo real no preview do usuário.';
+    systemPrompt = systemPrompt ? `${systemPrompt}\n\n${builderGuide}` : builderGuide;
+  }
 
   abortCurrentStream = dispatchModelStream({
     modelName: c.model,
@@ -2008,6 +2027,53 @@ const A = {
     renderThinkAndCompareButtons();
     $('#in').focus();
     toast('Modo Imagem ativado! Escolha Comum ou Pro abaixo e descreva a imagem.');
+  },
+  startbuilder: async () => {
+    if (!S.advancedMode) {
+      S.advancedMode = true;
+      save();
+      applyInterfaceMode();
+    }
+    const current = cur();
+    const chatTitle = current?.title || 'meu-site';
+    let targetRoot = current?.builderRoot || (current?.model === 'agent:files' ? current?.agentRoot : null);
+    if (typeof RatelAppBuilder !== 'undefined') {
+      if (targetRoot) {
+        await RatelAppBuilder.open(targetRoot, chatTitle);
+      } else {
+        await RatelAppBuilder.createNewWorkspace(chatTitle);
+        targetRoot = RatelAppBuilder.getRoot();
+      }
+    }
+    S.model = 'agent:files';
+    S.compare = false;
+    S.imageMode = false;
+    if (current) {
+      current.model = 'agent:files';
+      if (targetRoot) current.builderRoot = targetRoot;
+    }
+    save();
+    renderAll();
+    const inputEl = $('#in');
+    if (inputEl) {
+      inputEl.placeholder = 'Descreva a aplicação ou portfólio que o Ratel deve criar...';
+      inputEl.focus();
+    }
+    toast('🎨 App Builder ativado! Descreva o que deseja construir para ver ao vivo.');
+  },
+  togglebuilder: () => {
+    if (typeof RatelAppBuilder !== 'undefined') {
+      const current = cur();
+      const targetRoot = current?.builderRoot || (current?.model === 'agent:files' ? current?.agentRoot : null);
+      RatelAppBuilder.toggle(targetRoot, current?.title || 'Minha Aplicação');
+    }
+  },
+  openextras: () => {
+    if (!S.advancedMode) {
+      toast('Ative o Modo Dark para acessar as Funções Extras e o Conversor de Arquivos.');
+      return;
+    }
+    window.RatelExtraTools?.open('converter');
   },
   savegenimg: async (b) => {
     const c = cur();
@@ -2422,7 +2488,14 @@ const A = {
     S.compare = false;
     S.imageMode = false;
     const current = cur();
-    if (current) current.model = 'agent:files';
+    if (current) {
+      current.model = 'agent:files';
+      current.agentRoot = picked;
+      current.builderRoot = picked;
+    }
+    if (typeof RatelAppBuilder !== 'undefined' && RatelAppBuilder.isActive()) {
+      RatelAppBuilder.open(picked);
+    }
     save();
     renderAll();
     toast(`Agente de arquivos ativado em ${picked}. Confira as permissões no painel Ferramentas do Ratel.`);
