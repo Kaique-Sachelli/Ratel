@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Notificação do Ratel</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: var(--win-bg, #121018);
+    overflow: hidden;
+    font-family: 'Manrope', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  }
+  :root {
+    --win-bg: #F5F2EB;
+    --bg: #F9F7F2;
+    --surface: #F0EDE6;
+    --tx: #181512;
+    --mu: #655E54;
+    --bd: #D6CFC2;
+    --accent: #E8A317;
+    --accent-bg: rgba(232, 163, 23, 0.14);
+    --badge-bg: #14110F;
+    --badge-fg: #E8A317;
+  }
+  :root[data-theme="dark"] {
+    --win-bg: #161311;
+    --bg: #1D1A17;
+    --surface: #25211D;
+    --tx: #F2EFE9;
+    --mu: #A49B8F;
+    --bd: #3C352E;
+    --accent: #E8A317;
+    --accent-bg: rgba(232, 163, 23, 0.16);
+    --badge-bg: #E8A317;
+    --badge-fg: #14110F;
+  }
+  :root[data-mode="advanced"] {
+    --win-bg: #09080D;
+    --bg: #100E17;
+    --surface: #171421;
+    --tx: #F5F0F4;
+    --mu: #B0A4B9;
+    --bd: #49283A;
+    --accent: #FF4056;
+    --accent-bg: rgba(255, 64, 86, 0.16);
+    --badge-bg: #1B0D15;
+    --badge-fg: #FF4056;
+  }
+  .stack {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 6px;
+    width: 100%;
+    height: 100%;
+  }
+  .card {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    height: 98px;
+    padding: 11px 13px;
+    background: var(--bg);
+    color: var(--tx);
+    border: 1.5px solid var(--bd);
+    border-left: 4.5px solid var(--accent);
+    border-radius: 12px;
+    cursor: pointer;
+    overflow: hidden;
+    animation: slide-in 200ms cubic-bezier(0.18, 0.88, 0.28, 1) both;
+    transition: border-color 140ms ease, background-color 140ms ease;
+  }
+  .card:hover {
+    border-color: var(--accent);
+  }
+  .card[data-type="error"] { border-left-color: #FF4056; }
+  .card[data-type="success"] { border-left-color: #4BB56B; }
+  :root[data-mode="advanced"] .card[data-type="success"] { border-left-color: #FF4056; }
+  .avatar {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    background: var(--badge-bg);
+    color: var(--badge-fg);
+    border: 1px solid var(--accent);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    font-weight: 800;
+    font-size: 17px;
+  }
+  .body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .sender {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--accent);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .time {
+    font-size: 10.5px;
+    color: var(--mu);
+    flex-shrink: 0;
+  }
+  .title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--tx);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .msg {
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--mu);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .close-btn {
+    width: 24px;
+    height: 24px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--mu);
+    font-size: 17px;
+    line-height: 1;
+    cursor: pointer;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .close-btn:hover {
+    background: var(--accent-bg);
+    color: var(--tx);
+  }
+  .progress {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 3px;
+    width: 100%;
+    background: var(--accent);
+    opacity: 0.85;
+    transform-origin: left;
+    animation: shrink linear forwards;
+  }
+  @keyframes slide-in {
+    from { opacity: 0; transform: translateX(20px); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+  @keyframes shrink {
+    from { transform: scaleX(1); }
+    to { transform: scaleX(0); }
+  }
+</style>
+</head>
+<body>
+  <div class="stack" id="stack"></div>
+  <script>
+    const stackEl = document.getElementById('stack');
+    let ipcRenderer = null;
+    try {
+      ipcRenderer = require('electron').ipcRenderer;
+    } catch (_) {}
+
+    function playChime(type) {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        const f1 = type === 'error' ? 320 : 587.33;
+        const f2 = type === 'error' ? 240 : 880.0;
+        osc.frequency.setValueAtTime(f1, now);
+        osc.frequency.exponentialRampToValueAtTime(f2, now + 0.09);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.exponentialRampToValueAtTime(0.09, now + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.26);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.27);
+        setTimeout(() => ctx.close().catch(() => {}), 350);
+      } catch (_) {}
+    }
+
+    window.__renderRatelPopup = function(payload) {
+      const { items, theme, advanced, playSound, lastType } = payload || {};
+      document.documentElement.dataset.theme = theme || 'dark';
+      document.documentElement.dataset.mode = advanced ? 'advanced' : 'standard';
+
+      if (playSound) {
+        playChime(lastType || 'info');
+      }
+
+      stackEl.replaceChildren();
+      for (const item of (items || [])) {
+        const card = document.createElement('article');
+        card.className = 'card';
+        card.dataset.type = item.type || 'info';
+
+        const avatar = document.createElement('div');
+        avatar.className = 'avatar';
+        avatar.textContent = item.iconText || (advanced ? '◈' : '🦡');
+
+        const body = document.createElement('div');
+        body.className = 'body';
+
+        const head = document.createElement('div');
+        head.className = 'head';
+        const sender = document.createElement('span');
+        sender.className = 'sender';
+        sender.textContent = item.sender || (advanced ? 'RATEL · MODO DARK' : 'RATEL IA');
+        const time = document.createElement('span');
+        time.className = 'time';
+        time.textContent = item.timeLabel || 'agora';
+        head.append(sender, time);
+
+        const title = document.createElement('div');
+        title.className = 'title';
+        title.textContent = item.title || 'Nova atualização';
+
+        const msg = document.createElement('div');
+        msg.className = 'msg';
+        msg.textContent = item.message || '';
+
+        body.append(head, title, msg);
+
+        const closeBtn = document.createElement('button');
+        closeBtn.className = 'close-btn';
+        closeBtn.type = 'button';
+        closeBtn.title = 'Dispensar';
+        closeBtn.textContent = '×';
+        closeBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (ipcRenderer) ipcRenderer.send('desktop-notify:dismiss', item.id);
+        });
+
+        const progress = document.createElement('span');
+        progress.className = 'progress';
+        progress.style.animationDuration = (item.duration || 6500) + 'ms';
+
+        card.addEventListener('click', () => {
+          if (ipcRenderer) ipcRenderer.send('desktop-notify:click', item.id);
+        });
+
+        card.append(avatar, body, closeBtn, progress);
+        stackEl.append(card);
+      }
+    };
+
+    if (ipcRenderer) {
+      ipcRenderer.on('popup:render', (_event, payload) => {
+        window.__renderRatelPopup(payload);
+      });
+    }
+  </script>
+</body>
+</html>

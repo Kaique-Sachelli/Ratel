@@ -1274,13 +1274,54 @@ function renderAll() {
   renderStatus();
 }
 
-function toast(t, l, a) {
-  if (window.RatelNotifications) return window.RatelNotifications.show({message:t,actionLabel:l,action:a});
+function toast(t, l, a, extra = {}) {
+  if (window.RatelNotifications) {
+    return window.RatelNotifications.show({
+      message: t,
+      actionLabel: l,
+      action: a,
+      ...extra
+    });
+  }
   const e = $('#toast');
   e.innerHTML = `<span>${esc(t)}</span>` + (l ? `<button data-act="${a}">${l}</button>` : '');
   e.classList.add('on');
   clearTimeout(tt);
   tt = setTimeout(() => e.classList.remove('on'), 4200);
+}
+
+function cleanPreviewText(raw = '') {
+  return String(raw || '')
+    .replace(/```[\s\S]*?```/g, '[bloco de código]')
+    .replace(/[#*_`~>-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 180);
+}
+
+function notifyChatCompletion(c, { title, sender, message, type = 'info', iconText = '💬' }) {
+  if (!window.RatelNotifications) return;
+  const preview = cleanPreviewText(message);
+  if (!preview) return;
+  const isChatVisibleAndFocused =
+    typeof document.hasFocus === 'function' &&
+    document.hasFocus() &&
+    !document.hidden &&
+    S.workspace !== 'studio' &&
+    S.workspace !== 'extras' &&
+    S.active === c?.id;
+
+  // Sempre mostra o pop-up flutuante estilo WhatsApp; se o usuário estiver em outro chat/aba ou fora do app, também mostra o aviso interno
+  window.RatelNotifications.notifyDesktop({
+    title: title || c?.title || 'Ratel',
+    sender: sender || (S.advancedMode ? 'RATEL · MODO DARK' : 'RATEL IA'),
+    message: preview,
+    type,
+    iconText,
+    chatId: c?.id || null,
+    workspace: 'chat',
+    inApp: !isChatVisibleAndFocused
+  });
 }
 
 const sync = () => {
@@ -1377,6 +1418,10 @@ function newChat() {
     RatelAppBuilder.syncWithChat(null);
   }
 }
+
+window.openChat = openChat;
+window.newChat = newChat;
+window.cur = cur;
 
 function del(id) {
   if (busy && S.active === id) cancelMessage();
@@ -1560,6 +1605,13 @@ function streamComparisonReply(c) {
         sync();
         save();
         if (S.active === c.id) renderMain();
+        notifyChatCompletion(c, {
+          title: c.title || 'Comparação concluída',
+          sender: `${labelA} vs ${labelB}`,
+          message: textA,
+          type: 'success',
+          iconText: '⚖️'
+        });
       },
       onError: (errObj) => {
         stopElapsedTimer();
@@ -1576,6 +1628,13 @@ function streamComparisonReply(c) {
         sync();
         save();
         if (S.active === c.id) renderMain();
+        notifyChatCompletion(c, {
+          title: c.title || 'Erro na comparação',
+          sender: `${labelA} vs ${labelB}`,
+          message: errMsg,
+          type: 'error',
+          iconText: '⚠️'
+        });
       }
     });
   }
@@ -1715,6 +1774,13 @@ function streamAssistantReply(c) {
       if (S.autoSpeak && finalReply && window.RatelVoice) {
         window.RatelVoice.speak(finalReply, { id: `msg-${msgIdx}` });
       }
+      notifyChatCompletion(c, {
+        title: c.title || 'Nova mensagem do Ratel',
+        sender: isAgent ? agentName.toUpperCase() : `RATEL · ${String(c.model || 'IA').toUpperCase()}`,
+        message: finalReply,
+        type: 'info',
+        iconText: isAgent ? '◈' : '💬'
+      });
     },
     onError: (errObj) => {
       stopElapsedTimer();
@@ -1740,6 +1806,13 @@ function streamAssistantReply(c) {
       save();
       if (S.active === c.id) renderMain();
       refreshOllama(false);
+      notifyChatCompletion(c, {
+        title: c.title || 'Atenção na conversa',
+        sender: isAgent ? agentName.toUpperCase() : `RATEL · ${String(c.model || 'IA').toUpperCase()}`,
+        message: errorMsg,
+        type: 'error',
+        iconText: '⚠️'
+      });
     }
   });
 }
@@ -1812,6 +1885,13 @@ function streamForgeImage(c, promptText, qualityOverride) {
       save();
       if (S.active === c.id) renderMain();
       refreshOllama(false);
+      notifyChatCompletion(c, {
+        title: 'Imagem gerada com sucesso!',
+        sender: 'RATEL · GERADOR DE IMAGEM',
+        message: `"${doneObj.originalPrompt || promptText}" (${totalDur})`,
+        type: 'success',
+        iconText: '🎨'
+      });
     },
     onError: (errObj) => {
       stopElapsedTimer();

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, dialog, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, powerMonitor, Tray, Menu, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -6,6 +6,7 @@ const zlib = require('zlib');
 const { pathToFileURL } = require('url');
 const { execFile, spawn } = require('child_process');
 const { LlamaEngine } = require('./llama-engine');
+const { createDesktopNotifier } = require('./desktop-notifier');
 
 const DEFAULT_HOST = 'http://127.0.0.1:11434';
 const DEFAULT_FORGE_HOST = 'http://127.0.0.1:7860';
@@ -2381,6 +2382,7 @@ ipcMain.on('window:set-theme', (event, theme) => {
   if (!win) return;
   win.ratelTheme = theme === 'light' ? 'light' : 'dark';
   applyWindowAppearance(win);
+  desktopNotifier?.updateAppearance({ theme: win.ratelTheme, advanced: Boolean(win.ratelAdvancedMode) });
 });
 
 ipcMain.on('window:set-mode', (event, advanced) => {
@@ -2389,6 +2391,7 @@ ipcMain.on('window:set-mode', (event, advanced) => {
   win.ratelAdvancedMode = advanced === true;
   if (!win.ratelAdvancedMode) studioManager.pause('Modo Dark desativado. Missão pausada e progresso salvo.');
   applyWindowAppearance(win, true);
+  desktopNotifier?.updateAppearance({ theme: win.ratelTheme, advanced: Boolean(win.ratelAdvancedMode) });
 });
 
 // ============================================================================
@@ -2623,6 +2626,17 @@ ipcMain.handle('voice:speak-stop', async () => {
 });
 
 let mainWindow = null;
+const desktopNotifier = createDesktopNotifier({
+  app,
+  BrowserWindow,
+  Tray,
+  Menu,
+  screen,
+  ipcMain,
+  shell,
+  getMainWindow: () => mainWindow,
+  ensureAppIcon
+});
 
 const gotTheLock = app.requestSingleInstanceLock();
 if (!gotTheLock) {
@@ -2631,6 +2645,7 @@ if (!gotTheLock) {
   app.on('second-instance', () => {
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show?.();
       mainWindow.focus();
     }
   });
@@ -2662,13 +2677,24 @@ function createWindow() {
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      backgroundThrottling: false
     }
   });
 
   mainWindow = win;
   win.ratelAdvancedMode = advanced;
   win.ratelTheme = theme;
+  desktopNotifier?.ensureTray(advanced);
+  desktopNotifier?.updateAppearance({ theme, advanced });
+
+  win.on('minimize', () => {
+    desktopNotifier?.handleWindowMinimize(win);
+  });
+
+  win.on('close', (event) => {
+    desktopNotifier?.handleWindowClose(win, event);
+  });
 
   win.on('closed', () => {
     stopActiveVoiceRecognition();

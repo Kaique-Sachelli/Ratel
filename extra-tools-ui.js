@@ -33,6 +33,9 @@
   let converting = false;
   let lastInspectedText = '';
   let lastInspectedName = '';
+  let lastOptimizedOutputPath = '';
+  let optSeq = 0;
+  let inspSeq = 0;
   let itemSeq = 0;
 
   function formatBytes(bytes) {
@@ -42,9 +45,17 @@
     return `${(n / (1024 * 1024)).toFixed(2)} MB`;
   }
 
-  function notify(message) {
+  function notify(message, extra = {}) {
     if (typeof window !== 'undefined' && window.RatelNotifications) {
-      window.RatelNotifications.show({ message, title: 'Funções Extras' });
+      window.RatelNotifications.show({
+        message,
+        title: extra.title || 'Funções Extras',
+        sender: 'RATEL · FUNÇÕES EXTRAS',
+        iconText: '⚡',
+        workspace: 'extras',
+        tab: activeTab,
+        ...extra
+      });
     } else if (typeof window !== 'undefined' && typeof window.toast === 'function') {
       window.toast(message);
     }
@@ -419,14 +430,54 @@
     }
   }
 
+  function discardOptimizerIngestion(silent = false) {
+    optSeq++;
+    if (lastOptimizedOutputPath) {
+      history = history.filter((h) => h.outputPath !== lastOptimizedOutputPath);
+      lastOptimizedOutputPath = '';
+      renderHistory();
+    }
+    const discardBtn = el('et-opt-discard-btn');
+    if (discardBtn) discardBtn.hidden = true;
+    const resultBox = el('et-opt-result');
+    if (resultBox) {
+      resultBox.innerHTML = '<p class="et-muted">Selecione uma planilha acima para gerar instantaneamente uma versão otimizada para análise no chat do Ratel.</p>';
+    }
+    if (!silent) {
+      notify('Ingestão da planilha descartada.');
+    }
+  }
+
+  function discardInspectorIngestion(silent = false) {
+    inspSeq++;
+    lastInspectedText = '';
+    lastInspectedName = '';
+    const copyBtn = el('et-insp-copy-text-btn');
+    const chatBtn = el('et-insp-send-chat-btn');
+    const discardBtn = el('et-insp-discard-btn');
+    if (copyBtn) copyBtn.hidden = true;
+    if (chatBtn) chatBtn.hidden = true;
+    if (discardBtn) discardBtn.hidden = true;
+    const resultBox = el('et-insp-result');
+    if (resultBox) {
+      resultBox.innerHTML = '<p class="et-muted">Nenhum arquivo selecionado. Clique no botão acima para analisar hashes SHA-256, MD5, tamanho exato e conteúdo textual.</p>';
+    }
+    if (!silent) {
+      notify('Ingestão do arquivo descartada.');
+    }
+  }
+
   async function handleOptimizerPick() {
     if (!api?.converterPickFiles) return;
     const res = await api.converterPickFiles();
     if (!res?.files?.length) return;
     const file = res.files[0];
+    const currentSeq = ++optSeq;
     const decimals = Number(el('et-opt-decimals')?.value ?? 2);
     const targetFormat = el('et-opt-format')?.value || 'csv';
     const resultBox = el('et-opt-result');
+    const discardBtn = el('et-opt-discard-btn');
+    if (discardBtn) discardBtn.hidden = false;
     if (resultBox) {
       resultBox.innerHTML = `<p>⏳ Otimizando planilha <strong>${file.name}</strong> com arredondamento de ${decimals} casa(s) decimal(is)…</p>`;
     }
@@ -437,6 +488,8 @@
       options: { roundDecimals: decimals }
     });
 
+    if (currentSeq !== optSeq) return;
+
     if (!conv || !conv.ok) {
       if (resultBox) {
         resultBox.innerHTML = `<p style="color:#ff6b7d">Erro ao otimizar planilha: ${conv?.error || 'Formato incompatível'}</p>`;
@@ -444,6 +497,7 @@
       return;
     }
 
+    lastOptimizedOutputPath = conv.outputPath || '';
     history.unshift(conv);
     renderHistory();
 
@@ -476,7 +530,13 @@
       revealBtn.textContent = 'Mostrar na Pasta';
       revealBtn.onclick = () => api.converterRevealFile(conv.outputPath);
 
-      actions.append(openBtn, revealBtn);
+      const inlineDiscardBtn = document.createElement('button');
+      inlineDiscardBtn.type = 'button';
+      inlineDiscardBtn.className = 'ghost et-discard-btn';
+      inlineDiscardBtn.textContent = '✕ Descartar ingestão';
+      inlineDiscardBtn.onclick = () => discardOptimizerIngestion();
+
+      actions.append(openBtn, revealBtn, inlineDiscardBtn);
       resultBox.append(grid, actions);
     }
     notify(`Planilha otimizada salva como ${conv.outputName}!`);
@@ -487,12 +547,17 @@
     const picked = await api.converterPickFiles();
     if (!picked?.files?.length) return;
     const file = picked.files[0];
+    const currentSeq = ++inspSeq;
     const resultBox = el('et-insp-result');
     const copyBtn = el('et-insp-copy-text-btn');
     const chatBtn = el('et-insp-send-chat-btn');
+    const discardBtn = el('et-insp-discard-btn');
 
+    if (discardBtn) discardBtn.hidden = false;
     if (resultBox) resultBox.innerHTML = `<p>🔍 Calculando hashes criptográficos e extraindo texto de <strong>${file.name}</strong>…</p>`;
     const info = await api.converterInspectFile(file.path);
+
+    if (currentSeq !== inspSeq) return;
 
     if (!info || !info.ok) {
       if (resultBox) resultBox.innerHTML = `<p style="color:#ff6b7d">Erro ao inspecionar: ${info?.error || 'Falha desconhecida'}</p>`;
@@ -504,6 +569,7 @@
 
     if (copyBtn) copyBtn.hidden = !lastInspectedText;
     if (chatBtn) chatBtn.hidden = !lastInspectedText;
+    if (discardBtn) discardBtn.hidden = false;
 
     if (resultBox) {
       resultBox.innerHTML = '';
@@ -523,6 +589,19 @@
         pre.textContent = lastInspectedText;
         resultBox.append(pre);
       }
+
+      const actions = document.createElement('div');
+      actions.className = 'et-history-btns';
+      actions.style.marginTop = '12px';
+
+      const inlineDiscardBtn = document.createElement('button');
+      inlineDiscardBtn.type = 'button';
+      inlineDiscardBtn.className = 'ghost et-discard-btn';
+      inlineDiscardBtn.textContent = '✕ Descartar ingestão';
+      inlineDiscardBtn.onclick = () => discardInspectorIngestion();
+
+      actions.append(inlineDiscardBtn);
+      resultBox.append(actions);
     }
   }
 
@@ -642,7 +721,9 @@
     });
 
     el('et-opt-pick-btn')?.addEventListener('click', () => handleOptimizerPick());
+    el('et-opt-discard-btn')?.addEventListener('click', () => discardOptimizerIngestion());
     el('et-insp-pick-btn')?.addEventListener('click', () => handleInspectorPick());
+    el('et-insp-discard-btn')?.addEventListener('click', () => discardInspectorIngestion());
 
     el('et-insp-copy-text-btn')?.addEventListener('click', async () => {
       if (!lastInspectedText) return;
@@ -669,7 +750,9 @@
     close,
     syncMode,
     switchTab,
-    addFilesToQueue
+    addFilesToQueue,
+    discardOptimizerIngestion,
+    discardInspectorIngestion
   };
 
   if (typeof window !== 'undefined') {

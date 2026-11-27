@@ -71,11 +71,78 @@
       item.addEventListener('mouseleave',()=>{record.hovered=false;resume(record);});
       item.addEventListener('focusin',()=>{record.focused=true;pause(record);});
       item.addEventListener('focusout',event=>{if(!item.contains(event.relatedTarget)){record.focused=false;resume(record);}});
-      resume(record);return record.id;
+      resume(record);
+      if(options.desktop!==false && win.ratelDesktop && typeof win.ratelDesktop.desktopNotify==='function'){
+        try{
+          win.ratelDesktop.desktopNotify({
+            title:options.title||titles[type],
+            sender:options.sender||null,
+            message,
+            type,
+            duration,
+            iconText:options.iconText||null,
+            chatId:options.chatId||null,
+            workspace:options.workspace||null,
+            tab:options.tab||null,
+            revealPath:options.revealPath||null,
+            action:options.action||null
+          }).catch(()=>{});
+        }catch(_){}
+      }
+      return record.id;
+    }
+    function notifyDesktop(options={}){
+      if(typeof options==='string')options={message:options};
+      const message=String(options.message||'').trim();if(!message)return null;
+      const type=ICONS[options.type]?options.type:infer(message);
+      const isFocused=typeof doc.hasFocus==='function'?doc.hasFocus():true;
+      if(!isFocused || doc.hidden || options.inApp===false){
+        if(win.ratelDesktop && typeof win.ratelDesktop.desktopNotify==='function'){
+          win.ratelDesktop.desktopNotify({
+            title:options.title||titles[type],
+            sender:options.sender||null,
+            message,
+            type,
+            duration:options.duration||7500,
+            iconText:options.iconText||null,
+            chatId:options.chatId||null,
+            workspace:options.workspace||null,
+            tab:options.tab||null,
+            revealPath:options.revealPath||null,
+            action:options.action||null
+          }).catch(()=>{});
+          return 'desktop';
+        }
+      }
+      return show({...options,desktop:true});
+    }
+    if(win.ratelDesktop && typeof win.ratelDesktop.onDesktopNotificationClicked==='function'){
+      win.ratelDesktop.onDesktopNotificationClicked(data=>{
+        if(!data)return;
+        if(data.revealPath && win.ratelDesktop.converterRevealFile){
+          win.ratelDesktop.converterRevealFile(data.revealPath);
+        }
+        if(data.workspace==='studio'){
+          doc.getElementById('studio-nav')?.click();
+          return;
+        }
+        if(data.workspace==='extras'){
+          win.RatelExtraTools?.open?.(data.tab||'converter');
+          return;
+        }
+        if(data.action==='new' && typeof win.newChat==='function'){
+          win.newChat();
+          return;
+        }
+        if(data.chatId && typeof win.openChat==='function'){
+          win.openChat(data.chatId);
+          return;
+        }
+      });
     }
     function clear(){for(const r of [...records.values()])remove(r,true);}
     win.addEventListener('beforeunload',clear);
-    return {show,dismiss:id=>{const r=records.get(id);if(r)remove(r);},dismissGroup,clear,get count(){return records.size;}};
+    return {show,notifyDesktop,dismiss:id=>{const r=records.get(id);if(r)remove(r);},dismissGroup,clear,get count(){return records.size;}};
   }
   return {create,infer};
 });

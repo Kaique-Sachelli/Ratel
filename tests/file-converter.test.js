@@ -140,10 +140,16 @@ test('FileConverter: converte Texto/Markdown para DOCX, PDF e HTML', async (t) =
   assert.ok(meta.extractedPreview.includes('Primeiro paragrafo de teste local no Ratel'));
 });
 
-test('Funções Extras UI: tela #extra-tools e botão #extras-nav estão presentes no index.html no Modo Dark', async () => {
+test('Funções Extras UI: tela #extra-tools, botão #extras-nav e botões de descartar ingestão estão presentes', async () => {
   const html = await fs.readFile(path.join(__dirname, '..', 'index.html'), 'utf8');
   assert.ok(html.includes('id="extras-nav"'));
   assert.ok(html.includes('id="extra-tools"'));
+  assert.ok(html.includes('id="et-opt-discard-btn"'));
+  assert.ok(html.includes('id="et-insp-discard-btn"'));
   assert.ok(html.includes('extra-tools.css'));
   assert.ok(html.includes('extra-tools-ui.js'));
+
+  const { RatelExtraTools } = require('../extra-tools-ui');
+  assert.equal(typeof RatelExtraTools.discardOptimizerIngestion, 'function');
+  assert.equal(typeof RatelExtraTools.discardInspectorIngestion, 'function');
 });

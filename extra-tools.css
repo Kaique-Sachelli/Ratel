@@ -534,6 +534,19 @@
   color: var(--et-muted);
 }
 
+.et-discard-btn {
+  border-color: rgba(255, 64, 86, 0.4) !important;
+  color: #ff8c9b !important;
+  background: rgba(255, 64, 86, 0.08) !important;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.et-discard-btn:hover {
+  border-color: var(--et-accent) !important;
+  background: rgba(255, 64, 86, 0.18) !important;
+  color: #fff !important;
+}
+
 .et-utility-result {
   font-size: 13px;
   line-height: 1.6;

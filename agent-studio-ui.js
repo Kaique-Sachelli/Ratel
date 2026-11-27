@@ -18,7 +18,51 @@
   function receive(value) {
     if(!value || value.error) {if(value?.error)notice(value.error);return;}
     if((value.revision||0)<(state.revision||0))return;
+    const prev=state.mission;
+    const next=value.mission;
+    const wasLoaded=loaded;
     state=value;loaded=true;snapshotAt=Date.now();render();
+
+    if(wasLoaded && next && window.RatelNotifications?.notifyDesktop){
+      const prevOpps=prev?.opportunities?.length||0;
+      const nextOpps=next.opportunities?.length||0;
+      if(nextOpps>prevOpps){
+        const latest=next.opportunities.at(-1);
+        if(latest){
+          window.RatelNotifications.notifyDesktop({
+            title:'Nova oportunidade encontrada!',
+            sender:'CENTRAL DO AGENTE',
+            message:`${latest.title}${latest.verification?.company?' · '+latest.verification.company:''}`,
+            type:'success',
+            iconText:'◈',
+            workspace:'studio'
+          });
+        }
+      } else if(prev && prev.status!==next.status && ['completed','paused','error'].includes(next.status)){
+        const statusTitles={completed:'Missão concluída!',paused:'Missão pausada',error:'Missão precisa de atenção'};
+        const lastLog=next.timeline?.at(-1)?.text||steps[next.activity]||labels[next.status];
+        window.RatelNotifications.notifyDesktop({
+          title:statusTitles[next.status]||'Atualização da Missão',
+          sender:'CENTRAL DO AGENTE',
+          message:lastLog,
+          type:next.status==='completed'?'success':next.status==='error'?'error':'warning',
+          iconText:'◈',
+          workspace:'studio'
+        });
+      } else if(prev && (next.timeline?.length||0)>(prev.timeline?.length||0)){
+        const latestEntry=next.timeline.at(-1);
+        if(latestEntry && latestEntry.kind==='assistant'){
+          window.RatelNotifications.notifyDesktop({
+            title:'Mensagem do Agente',
+            sender:'CENTRAL DO AGENTE',
+            message:latestEntry.text,
+            type:'info',
+            iconText:'◈',
+            workspace:'studio'
+          });
+        }
+      }
+    }
   }
   async function action(method,...args) {
     if(!api?.[method])throw new Error('Reinicie o Ratel para carregar a Central do Agente.');

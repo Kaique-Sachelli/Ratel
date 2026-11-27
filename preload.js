@@ -39,6 +39,15 @@ contextBridge.exposeInMainWorld('ratelDesktop', {
   converterInspectFile: (filePath) => ipcRenderer.invoke('converter:inspect-file', filePath),
   converterRevealFile: (targetPath) => ipcRenderer.invoke('converter:reveal-file', targetPath),
   converterOpenFile: (targetPath) => ipcRenderer.invoke('converter:open-file', targetPath),
+  desktopNotify: (payload) => ipcRenderer.invoke('desktop-notify:send', payload),
+  desktopNotifyDismiss: (id) => ipcRenderer.invoke('desktop-notify:dismiss', id),
+  desktopNotifyGetSettings: () => ipcRenderer.invoke('desktop-notify:get-settings'),
+  desktopNotifySetSettings: (settings) => ipcRenderer.invoke('desktop-notify:set-settings', settings),
+  onDesktopNotificationClicked: (callback) => {
+    const listener = (_event, data) => callback(data);
+    ipcRenderer.on('desktop-notify:clicked', listener);
+    return () => ipcRenderer.removeListener('desktop-notify:clicked', listener);
+  },
   pickFiles: () => ipcRenderer.invoke('dialog:pick-files'),
   parseFile: (payload) => ipcRenderer.invoke('dialog:parse-file', payload),
   exportChat: (payload) => ipcRenderer.invoke('dialog:export-chat', payload),
