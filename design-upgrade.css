@@ -1,0 +1,665 @@
+/* ==========================================================================
+   Ratel — Design System Upgrade (Inspirado na Biblioteca Integra Sites)
+   Inclui:
+   - Fundo Vivo: Grade com Spotlight + Aurora Suave (Padrão) / Vórtice Neural (Modo Dark)
+   - Composer IA: Borda com Feixe Luminoso + Overlay Upload por Arrastar
+   - Botões: Shader Fluido, Holofote no Cursor, Brilho Orbital, Atração Magnética, Copiar Animado
+   - Cards: Cards Holofote em Grade + Profundidade Sutil
+   - Navegação: Abas Deslizantes + Ilha Dinâmica Flutuante + Paleta Ctrl+K Premium
+   - Feedback: Toasts Empilhados + Skeleton Shimmer + Interruptor Lâmpada
+   ========================================================================== */
+
+@property --beam-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+/* --------------------------------------------------------------------------
+   1. Fundo Vivo na Tela Inicial (Grade com Spotlight + Aurora Suave)
+   -------------------------------------------------------------------------- */
+.main {
+  position: relative;
+}
+
+.ratel-ambient-bg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+  opacity: 0;
+  transition: opacity 420ms var(--ease-out, ease);
+}
+
+.main.hero .ratel-ambient-bg {
+  opacity: 1;
+}
+
+:root[data-anonymous="true"] .ratel-ambient-bg {
+  opacity: 0.22;
+}
+
+/* Grade arquitetônica com holofote que acompanha o mouse */
+.ratel-spotlight-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(var(--accent-rgb, 232, 163, 23), 0.085) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(var(--accent-rgb, 232, 163, 23), 0.085) 1px, transparent 1px);
+  background-size: 42px 42px;
+  mask-image: radial-gradient(
+    420px circle at var(--spot-x, 50%) var(--spot-y, 38%),
+    rgba(0, 0, 0, 0.95) 0%,
+    rgba(0, 0, 0, 0.32) 48%,
+    transparent 82%
+  );
+  -webkit-mask-image: radial-gradient(
+    420px circle at var(--spot-x, 50%) var(--spot-y, 38%),
+    rgba(0, 0, 0, 0.95) 0%,
+    rgba(0, 0, 0, 0.32) 48%,
+    transparent 82%
+  );
+}
+
+/* Orbes de Aurora Suave (Padrão) / Névoa Neural (Modo Dark) */
+.ratel-aurora-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(88px);
+  opacity: 0.22;
+  will-change: transform;
+}
+
+.ratel-aurora-orb-1 {
+  width: 460px;
+  height: 460px;
+  top: -120px;
+  left: 16%;
+  background: radial-gradient(circle, rgba(var(--accent-rgb, 232, 163, 23), 0.55) 0%, transparent 70%);
+  animation: ratel-aurora-drift-1 18s ease-in-out infinite alternate;
+}
+
+.ratel-aurora-orb-2 {
+  width: 400px;
+  height: 400px;
+  bottom: -90px;
+  right: 12%;
+  background: radial-gradient(circle, rgba(var(--accent-rgb, 232, 163, 23), 0.38) 0%, transparent 72%);
+  animation: ratel-aurora-drift-2 22s ease-in-out infinite alternate;
+}
+
+:root[data-mode="advanced"] .ratel-aurora-orb-1 {
+  opacity: 0.28;
+  background: radial-gradient(circle, rgba(255, 64, 86, 0.65) 0%, rgba(122, 34, 96, 0.24) 48%, transparent 72%);
+}
+
+:root[data-mode="advanced"] .ratel-aurora-orb-2 {
+  opacity: 0.24;
+  background: radial-gradient(circle, rgba(168, 45, 118, 0.55) 0%, rgba(255, 64, 86, 0.22) 52%, transparent 75%);
+}
+
+:root[data-theme="light"]:not([data-mode="advanced"]) .ratel-aurora-orb {
+  opacity: 0.14;
+}
+
+/* Garante que o conteúdo do chat fique acima do fundo vivo */
+.main > header.top,
+.main > .stage {
+  position: relative;
+  z-index: 1;
+}
+
+/* --------------------------------------------------------------------------
+   2. Hero Title (Texto Aurora sutil) & Composer com Borda de Feixe Luminoso
+   -------------------------------------------------------------------------- */
+.main.hero .hh h1 {
+  background: linear-gradient(
+    110deg,
+    var(--tx) 0%,
+    var(--tx) 38%,
+    var(--mel) 52%,
+    var(--tx) 66%,
+    var(--tx) 100%
+  );
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: ratel-text-shimmer 7.5s ease-in-out infinite;
+}
+
+:root[data-anonymous="true"] .main.hero .hh h1 {
+  background: none;
+  color: var(--tx);
+  animation: none;
+}
+
+/* Composer com Borda de Feixe (Border Beam) ao focar ou enquanto a IA responde */
+.comp {
+  position: relative;
+  isolation: isolate;
+  transition: border-color 220ms ease, box-shadow 260ms ease, transform 220ms ease;
+}
+
+.comp::before {
+  content: '';
+  position: absolute;
+  inset: -1.5px;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: conic-gradient(
+    from var(--beam-angle),
+    transparent 0deg,
+    transparent 235deg,
+    rgba(var(--accent-rgb, 232, 163, 23), 0.35) 275deg,
+    var(--mel) 315deg,
+    rgba(255, 255, 255, 0.72) 338deg,
+    transparent 360deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 280ms ease;
+  animation: ratel-beam-spin 3.8s linear infinite;
+}
+
+.comp:focus-within::before,
+.comp[data-busy="true"]::before {
+  opacity: 0.92;
+}
+
+.comp[data-busy="true"]::before {
+  animation-duration: 1.75s;
+}
+
+.comp:focus-within {
+  box-shadow:
+    0 12px 36px rgba(0, 0, 0, 0.16),
+    0 0 28px rgba(var(--accent-rgb, 232, 163, 23), 0.11);
+}
+
+/* --------------------------------------------------------------------------
+   3. Botões Premium: Shader Fluido, Holofote, Brilho Orbital & Magnético
+   -------------------------------------------------------------------------- */
+.new,
+.as-primary {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+/* Reflexo fluido orgânico + holofote que segue o cursor nos botões CTA */
+.new::before,
+.as-primary::before {
+  content: '';
+  position: absolute;
+  inset: -40%;
+  background:
+    radial-gradient(120px circle at var(--btn-mx, 50%) var(--btn-my, 50%), rgba(255, 255, 255, 0.34) 0%, transparent 65%),
+    conic-gradient(
+      from var(--beam-angle),
+      rgba(255, 255, 255, 0) 0deg,
+      rgba(255, 255, 255, 0.16) 90deg,
+      rgba(255, 255, 255, 0) 180deg,
+      rgba(255, 255, 255, 0.14) 270deg,
+      rgba(255, 255, 255, 0) 360deg
+    );
+  pointer-events: none;
+  opacity: 0.35;
+  transition: opacity 200ms ease;
+  animation: ratel-beam-spin 8s linear infinite;
+  z-index: -1;
+}
+
+.new:hover::before,
+.as-primary:hover::before {
+  opacity: 0.95;
+  animation-duration: 3.4s;
+}
+
+/* Chips e Botões de Ação com Holofote Radial + Brilho Orbital */
+.chip,
+.think-btn,
+.studio-nav {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform 180ms var(--ease-out, ease),
+    border-color 180ms ease,
+    background-color 180ms ease,
+    box-shadow 220ms ease;
+}
+
+.chip::after,
+.studio-nav::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    110px circle at var(--btn-mx, 50%) var(--btn-my, 50%),
+    rgba(var(--accent-rgb, 232, 163, 23), 0.22) 0%,
+    transparent 70%
+  );
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms ease;
+}
+
+.chip:hover::after,
+.studio-nav:hover::after {
+  opacity: 1;
+}
+
+.chip:hover {
+  border-color: rgba(var(--accent-rgb, 232, 163, 23), 0.55);
+  box-shadow: 0 6px 18px rgba(var(--accent-rgb, 232, 163, 23), 0.12);
+}
+
+/* Botão de enviar mensagem com anel pulsante quando pronto */
+.send:not(:disabled) {
+  box-shadow: 0 4px 16px rgba(var(--accent-rgb, 232, 163, 23), 0.28);
+  transition: transform 180ms var(--ease-spring, ease), box-shadow 200ms ease, background-color 180ms ease;
+}
+
+.send:not(:disabled):hover {
+  transform: scale(1.06);
+  box-shadow: 0 6px 22px rgba(var(--accent-rgb, 232, 163, 23), 0.42);
+}
+
+/* Interruptor de Tema (efeito Lâmpada quente no hover) */
+[data-act="theme"] {
+  transition: transform 220ms var(--ease-spring, ease), box-shadow 220ms ease, color 180ms ease;
+}
+
+[data-act="theme"]:hover {
+  color: var(--mel);
+  box-shadow: 0 0 18px rgba(var(--accent-rgb, 232, 163, 23), 0.32);
+  transform: rotate(-10deg) scale(1.06);
+}
+
+/* Botão Copiar com feedback tátil animado */
+.cp.copied {
+  color: var(--ok, #58B88D) !important;
+  border-color: rgba(88, 184, 141, 0.55) !important;
+  background: rgba(88, 184, 141, 0.12) !important;
+  transform: scale(1.03);
+}
+
+/* --------------------------------------------------------------------------
+   4. Cards Holofote em Grade (Spotlight Border & Glow tracking)
+   -------------------------------------------------------------------------- */
+.mp-lead-card,
+.et-forge-model-item,
+.et-queue-card,
+.et-side-card,
+.et-meta-box,
+.as-result,
+.as-stats > div,
+.gen-card,
+.rt-card {
+  position: relative;
+}
+
+.mp-lead-card::after,
+.et-forge-model-item::after,
+.as-result::after,
+.et-meta-box::after,
+.as-stats > div::after,
+.rt-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    240px circle at var(--card-mx, -200px) var(--card-my, -200px),
+    rgba(var(--accent-rgb, 232, 163, 23), 0.13) 0%,
+    transparent 68%
+  );
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 220ms ease;
+}
+
+.mp-lead-card:hover::after,
+.et-forge-model-item:hover::after,
+.as-result:hover::after,
+.et-meta-box:hover::after,
+.as-stats > div:hover::after,
+.rt-card:hover::after {
+  opacity: 1;
+}
+
+/* --------------------------------------------------------------------------
+   5. Abas Deslizantes (Sliding Pill Indicator)
+   -------------------------------------------------------------------------- */
+.et-top-tabs,
+.as-mode-tabs {
+  position: relative;
+}
+
+.ratel-tab-slider {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 0;
+  border-radius: 8px;
+  background: rgba(var(--accent-rgb, 255, 64, 86), 0.16);
+  border: 1px solid rgba(var(--accent-rgb, 255, 64, 86), 0.42);
+  box-shadow: 0 2px 12px rgba(var(--accent-rgb, 255, 64, 86), 0.18);
+  pointer-events: none;
+  transition: transform 280ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)), width 280ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)), opacity 180ms ease;
+  z-index: 0;
+}
+
+.et-top-tabs > button,
+.as-mode-tabs > button {
+  position: relative;
+  z-index: 1;
+}
+
+.et-top-tabs[data-slider-ready="true"] > button.on,
+.as-mode-tabs[data-slider-ready="true"] > button.on {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* --------------------------------------------------------------------------
+   6. Ilha Dinâmica Flutuante (Dynamic Island no Topo do Ratel)
+   -------------------------------------------------------------------------- */
+.ratel-island {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%) translateY(-16px) scale(0.92);
+  z-index: 910;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px 6px 10px;
+  max-width: min(460px, 76vw);
+  border-radius: 999px;
+  background: rgba(15, 13, 18, 0.92);
+  border: 1px solid rgba(var(--accent-rgb, 232, 163, 23), 0.42);
+  box-shadow:
+    0 12px 34px rgba(0, 0, 0, 0.48),
+    0 0 20px rgba(var(--accent-rgb, 232, 163, 23), 0.16);
+  color: #f6f1eb;
+  font-size: 12px;
+  font-weight: 500;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 240ms ease,
+    transform 300ms var(--ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1)),
+    padding 220ms ease,
+    max-width 260ms ease;
+  -webkit-app-region: no-drag;
+}
+
+.ratel-island.visible {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(-50%) translateY(0) scale(1);
+}
+
+.ratel-island:hover {
+  padding: 8px 16px 8px 12px;
+  border-color: var(--mel);
+}
+
+.ratel-island-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mel);
+  box-shadow: 0 0 10px var(--mel);
+  flex-shrink: 0;
+  animation: ratel-island-pulse 1.3s ease-in-out infinite;
+}
+
+.ratel-island-body {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ratel-island-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #fff;
+  font-weight: 600;
+}
+
+.ratel-island-sub {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #bdb4c4;
+  font-size: 11px;
+  max-width: 180px;
+}
+
+.ratel-island-act {
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  border-radius: 99px;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.ratel-island-act:hover {
+  background: rgba(var(--accent-rgb, 232, 163, 23), 0.25);
+  border-color: var(--mel);
+}
+
+/* --------------------------------------------------------------------------
+   7. Overlay de Upload por Arrastar (Drag & Drop Global Premium)
+   -------------------------------------------------------------------------- */
+.ratel-drop-overlay {
+  position: fixed;
+  inset: 16px;
+  z-index: 940;
+  border-radius: 22px;
+  border: 2px dashed var(--mel);
+  background: rgba(14, 12, 17, 0.86);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: #f6f1eb;
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.98);
+  transition: opacity 180ms ease, transform 200ms var(--ease-out, ease);
+}
+
+.ratel-drop-overlay.on {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.ratel-drop-icon {
+  font-size: 46px;
+  animation: ratel-float-drop 1.4s ease-in-out infinite alternate;
+}
+
+.ratel-drop-overlay strong {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.ratel-drop-overlay span {
+  font-size: 13px;
+  color: #b7aebc;
+}
+
+/* --------------------------------------------------------------------------
+   8. Upgrade Visual da Paleta Ctrl+K (Ferramentas do Ratel) & Keycaps
+   -------------------------------------------------------------------------- */
+.rt-tools {
+  border-color: rgba(var(--accent-rgb, 232, 163, 23), 0.26) !important;
+  box-shadow:
+    0 28px 90px rgba(0, 0, 0, 0.62),
+    0 0 0 1px rgba(255, 255, 255, 0.05) inset !important;
+}
+
+.rt-header > button {
+  order: 2;
+}
+
+.rt-header::after {
+  content: 'ESC';
+  order: 1;
+  margin-left: auto;
+  margin-right: 10px;
+  font: 600 10.5px/1 var(--font-mono, Consolas, monospace);
+  color: var(--rt-muted);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--rt-line);
+  border-radius: 6px;
+  padding: 5px 8px;
+}
+
+/* --------------------------------------------------------------------------
+   9. Upgrade dos Toasts Empilhados & Esqueleto Shimmer
+   -------------------------------------------------------------------------- */
+.toast-stack {
+  gap: 8px;
+}
+
+.toast-stack .toast-item,
+.toast-stack .sn-toast {
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.34);
+}
+
+/* Orbe WebGL Canvas dentro da Conversação Natural */
+.nc-orb-canvas {
+  position: absolute;
+  inset: -26px;
+  width: calc(100% + 52px);
+  height: calc(100% + 52px);
+  pointer-events: none;
+  border-radius: 50%;
+  z-index: 0;
+}
+
+.nc-orb-btn {
+  z-index: 1;
+  background: radial-gradient(circle at 35% 30%, rgba(255, 213, 107, 0.18) 0%, rgba(20, 15, 10, 0.45) 70%) !important;
+  backdrop-filter: blur(2px);
+}
+
+:root[data-mode="advanced"] .nc-orb-btn {
+  background: radial-gradient(circle at 35% 30%, rgba(255, 110, 130, 0.2) 0%, rgba(16, 8, 12, 0.45) 70%) !important;
+}
+
+.nc-sound-wave {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  margin-top: -6px;
+}
+
+.nc-sound-wave i {
+  display: block;
+  width: 3.5px;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--mel, #f2b52e);
+  opacity: 0.35;
+  transition: height 140ms ease, opacity 180ms ease;
+}
+
+:root[data-mode="advanced"] .nc-sound-wave i {
+  background: #ff5a70;
+}
+
+.nc-overlay[data-state="listening"] .nc-sound-wave i,
+.nc-overlay[data-state="speaking"] .nc-sound-wave i {
+  opacity: 0.92;
+  animation: nc-wave-bar 0.62s ease-in-out infinite alternate;
+}
+
+.nc-overlay[data-state="speaking"] .nc-sound-wave i {
+  animation-duration: 0.38s;
+}
+
+.nc-sound-wave i:nth-child(2) { animation-delay: 0.08s; }
+.nc-sound-wave i:nth-child(3) { animation-delay: 0.16s; }
+.nc-sound-wave i:nth-child(4) { animation-delay: 0.24s; }
+.nc-sound-wave i:nth-child(5) { animation-delay: 0.32s; }
+.nc-sound-wave i:nth-child(6) { animation-delay: 0.2s; }
+.nc-sound-wave i:nth-child(7) { animation-delay: 0.12s; }
+.nc-sound-wave i:nth-child(8) { animation-delay: 0.28s; }
+.nc-sound-wave i:nth-child(9) { animation-delay: 0.06s; }
+.nc-sound-wave i:nth-child(10) { animation-delay: 0.18s; }
+.nc-sound-wave i:nth-child(11) { animation-delay: 0.26s; }
+.nc-sound-wave i:nth-child(12) { animation-delay: 0.1s; }
+
+/* Keyframes */
+@keyframes ratel-beam-spin {
+  to { --beam-angle: 360deg; }
+}
+
+@keyframes ratel-aurora-drift-1 {
+  0% { transform: translate(0, 0) scale(1); }
+  100% { transform: translate(65px, 38px) scale(1.12); }
+}
+
+@keyframes ratel-aurora-drift-2 {
+  0% { transform: translate(0, 0) scale(1); }
+  100% { transform: translate(-55px, -32px) scale(1.09); }
+}
+
+@keyframes ratel-text-shimmer {
+  0%, 100% { background-position: 100% 50%; }
+  50% { background-position: 0% 50%; }
+}
+
+@keyframes ratel-island-pulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.32); opacity: 0.6; }
+}
+
+@keyframes ratel-float-drop {
+  from { transform: translateY(0); }
+  to { transform: translateY(-8px); }
+}
+
+@keyframes nc-wave-bar {
+  from { height: 5px; }
+  to { height: 26px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ratel-aurora-orb,
+  .comp::before,
+  .new::before,
+  .as-primary::before,
+  .main.hero .hh h1,
+  .ratel-island-dot,
+  .nc-sound-wave i {
+    animation: none !important;
+  }
+}

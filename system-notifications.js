@@ -72,7 +72,8 @@
       item.addEventListener('focusin',()=>{record.focused=true;pause(record);});
       item.addEventListener('focusout',event=>{if(!item.contains(event.relatedTarget)){record.focused=false;resume(record);}});
       resume(record);
-      if(options.desktop!==false && win.ratelDesktop && typeof win.ratelDesktop.desktopNotify==='function'){
+      const isOutsideApp = doc.hidden || (typeof doc.hasFocus === 'function' && !doc.hasFocus());
+      if(options.desktop!==false && (isOutsideApp || options.forceDesktop===true) && win.ratelDesktop && typeof win.ratelDesktop.desktopNotify==='function'){
         try{
           win.ratelDesktop.desktopNotify({
             title:options.title||titles[type],

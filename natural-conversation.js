@@ -115,13 +115,24 @@
   let lastBotLine = '';
   let hostCallbacks = null;
   let transcriptHistory = [];
+  let orbController = null;
 
   const el = (id) => (typeof document !== 'undefined' ? document.getElementById(id) : null);
+
+  function ensureOrbController() {
+    if (orbController) return orbController;
+    const canvas = el('nc-orb-canvas');
+    if (canvas && root.RatelOrbitalOrb && typeof root.RatelOrbitalOrb.createOrbController === 'function') {
+      orbController = root.RatelOrbitalOrb.createOrbController(canvas);
+    }
+    return orbController;
+  }
 
   function setStatus(nextState, statusLabel = '') {
     state = nextState;
     const overlay = el('nc-overlay');
     if (overlay) overlay.dataset.state = nextState;
+    if (orbController) orbController.setState(nextState);
 
     const statusEl = el('nc-status-label');
     if (statusEl) {
@@ -496,6 +507,8 @@
     }
 
     overlay.hidden = false;
+    const orb = ensureOrbController();
+    if (orb) orb.start('listening');
     renderCaptions();
     setStatus('listening', 'Preparando microfone… pode começar a falar');
 
@@ -516,6 +529,7 @@
       root.RatelVoice?.stopSpeaking();
       await root.RatelVoice?.stopListening();
     } catch (_) {}
+    if (orbController) orbController.stop();
     const overlay = el('nc-overlay');
     if (overlay) overlay.hidden = true;
     setStatus('idle');

@@ -1,0 +1,745 @@
+/**
+ * Ratel 2.0 — Shell Interativo, Dock Magnético, Preloader, HUD, Borda Elétrica,
+ * Botões Shader Fluido, Cards Holográficos 3D & Cursor Campo de Caracteres.
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory(root);
+  } else {
+    root.RatelFX2 = factory(root);
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : window, function (root) {
+  'use strict';
+
+  const HERO_PHRASES = [
+    'Converse por voz natural em tempo real…',
+    'Gere imagens em 3 etapas na sua GPU…',
+    'Prospecte clientes no Google Maps…',
+    'Construa sites e apps com Live Preview…',
+    'Converta arquivos 100% offline…'
+  ];
+
+  const HOLO_CARD_SELECTOR = '.mp-lead-card, .et-forge-model-item, .as-result, .et-meta-box, .gen-card';
+  const RETICLE_TARGET_SELECTOR = '.chip, .r2-scene-pill, .r2-hud-toggle, .studio-nav';
+
+  let hudEnabled = true;
+  try {
+    if (root.localStorage && root.localStorage.getItem('ratel2_hud') === 'off') {
+      hudEnabled = false;
+    }
+  } catch (_) {}
+
+  function getAccentColor() {
+    if (typeof document === 'undefined') return '#E8A317';
+    const ds = document.documentElement.dataset;
+    if (ds.anonymous === 'true') return '#a6adb8';
+    if (ds.mode === 'advanced') return '#ff4056';
+    return '#E8A317';
+  }
+
+  /**
+   * 1. Preloader Cinematográfico Poeira Estelar com a Logo Oficial do Ratel
+   */
+  function runStardustPreloader() {
+    if (typeof document === 'undefined') return;
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    const pre = document.createElement('div');
+    pre.id = 'r2-preloader';
+    pre.className = 'r2-preloader';
+
+    const pCanvas = document.createElement('canvas');
+    pCanvas.className = 'r2-preloader-canvas';
+
+    const logoBox = document.createElement('div');
+    logoBox.className = 'r2-preloader-logo';
+    const existingLogo = document.getElementById('hl') || document.getElementById('lg');
+    if (existingLogo && existingLogo.innerHTML.trim()) {
+      logoBox.innerHTML = existingLogo.innerHTML;
+    } else {
+      logoBox.textContent = '🦡';
+      logoBox.style.fontSize = '38px';
+    }
+
+    const titleEl = document.createElement('div');
+    titleEl.className = 'r2-preloader-title';
+    const finalLabel = 'RATEL 2.0 · NEURAL ENGINE';
+    const glyphs = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789◈⚡';
+    titleEl.textContent = finalLabel;
+
+    const bar = document.createElement('div');
+    bar.className = 'r2-preloader-bar';
+    bar.innerHTML = '<i></i>';
+
+    pre.append(pCanvas, logoBox, titleEl, bar);
+    document.body.appendChild(pre);
+
+    // Poeira estelar convergindo para a logo
+    const ctx = pCanvas.getContext('2d');
+    const w = (pCanvas.width = window.innerWidth);
+    const h = (pCanvas.height = window.innerHeight);
+    const stars = Array.from({ length: 90 }, () => {
+      const a = Math.random() * Math.PI * 2;
+      const dist = 120 + Math.random() * Math.max(w, h) * 0.55;
+      return { x: w / 2 + Math.cos(a) * dist, y: h / 2 + Math.sin(a) * dist, s: 1 + Math.random() * 2.2 };
+    });
+
+    let alive = true;
+    const start = performance.now();
+    const tick = (now) => {
+      if (!alive || !ctx) return;
+      const prog = Math.min(1, (now - start) / 1050);
+      ctx.clearRect(0, 0, w, h);
+      const col = getAccentColor();
+      for (const st of stars) {
+        st.x += (w / 2 - st.x) * 0.055;
+        st.y += (h / 2 - st.y) * 0.055;
+        ctx.fillStyle = col;
+        ctx.globalAlpha = (1 - prog * 0.5) * 0.72;
+        ctx.beginPath();
+        ctx.arc(st.x, st.y, st.s, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Text scramble suave
+      const revealed = Math.floor(prog * finalLabel.length);
+      let scrambled = '';
+      for (let i = 0; i < finalLabel.length; i++) {
+        if (i <= revealed || finalLabel[i] === ' ') scrambled += finalLabel[i];
+        else scrambled += glyphs[(i + Math.floor(now / 40)) % glyphs.length];
+      }
+      titleEl.textContent = scrambled;
+
+      if (prog < 1) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+
+    setTimeout(() => {
+      alive = false;
+      pre.classList.add('leaving');
+      setTimeout(() => pre.remove(), 520);
+    }, 1100);
+  }
+
+  /**
+   * 2. Transição Dupla de Cortina ao alternar Modo Padrão ↔ Modo Dark
+   */
+  function triggerModeCurtain() {
+    if (typeof document === 'undefined') return;
+    let curtain = document.getElementById('r2-curtain');
+    if (!curtain) {
+      curtain = document.createElement('div');
+      curtain.id = 'r2-curtain';
+      curtain.className = 'r2-curtain';
+      curtain.innerHTML =
+        '<div class="r2-curtain-half r2-curtain-left"></div>' +
+        '<div class="r2-curtain-half r2-curtain-right"></div>';
+      document.body.appendChild(curtain);
+    }
+    curtain.classList.add('closing');
+    setTimeout(() => curtain.classList.remove('closing'), 320);
+  }
+
+  /**
+   * 3. Dock Magnético estilo macOS na base da janela
+   */
+  function buildMagneticDock() {
+    if (typeof document === 'undefined' || document.getElementById('r2-dock')) return;
+
+    const wrap = document.createElement('div');
+    wrap.className = 'r2-dock-wrap';
+    wrap.innerHTML = `
+      <nav class="r2-dock" id="r2-dock" aria-label="Dock de navegação Ratel 2.0">
+        <button type="button" class="r2-dock-item" data-r2-dock="drawer" aria-label="Conversas e Projetos">
+          <span>💬</span><span class="r2-dock-tip">Conversas (Ctrl+B)</span>
+        </button>
+        <button type="button" class="r2-dock-item" data-r2-dock="new" aria-label="Nova conversa">
+          <span>✨</span><span class="r2-dock-tip">Nova conversa</span>
+        </button>
+        <button type="button" class="r2-dock-item" data-r2-dock="voice" aria-label="Conversação Natural">
+          <span>🗣️</span><span class="r2-dock-tip">Conversação Natural</span>
+        </button>
+        <span class="r2-dock-sep" aria-hidden="true"></span>
+        <button type="button" class="r2-dock-item" data-r2-dock="builder" aria-label="App Builder">
+          <span>🎨</span><span class="r2-dock-tip">App Builder Live</span>
+        </button>
+        <button type="button" class="r2-dock-item" data-r2-dock="studio" aria-label="Central do Agente 3D">
+          <span>◈</span><span class="r2-dock-tip">Central do Agente 3D</span>
+        </button>
+        <button type="button" class="r2-dock-item" data-r2-dock="maps" aria-label="Prospector Google Maps">
+          <span>📍</span><span class="r2-dock-tip">Prospector Maps</span>
+        </button>
+        <button type="button" class="r2-dock-item" data-r2-dock="extras" aria-label="Funções Extras">
+          <span>⚡</span><span class="r2-dock-tip">Funções Extras & Vídeo</span>
+        </button>
+        <span class="r2-dock-sep" aria-hidden="true"></span>
+        <button type="button" class="r2-dock-item" data-r2-dock="memory" aria-label="Memórias">
+          <span>🧠</span><span class="r2-dock-tip">Memórias</span>
+        </button>
+        <button type="button" class="r2-dock-item" data-r2-dock="anon" data-act="toggleanon" aria-label="Modo Anônimo">
+          <span>🕶️</span><span class="r2-dock-tip">Modo Anônimo (Ctrl+Shift+N)</span>
+        </button>
+        <button type="button" class="r2-dock-item" data-r2-dock="tools" aria-label="Paleta Ctrl+K">
+          <span>⌘</span><span class="r2-dock-tip">Ferramentas (Ctrl+K)</span>
+        </button>
+      </nav>
+    `;
+    document.body.appendChild(wrap);
+
+    const dock = document.getElementById('r2-dock');
+    const items = Array.from(dock.querySelectorAll('.r2-dock-item'));
+
+    // Ampliação magnética Gaussiana estilo macOS
+    dock.addEventListener('pointermove', (e) => {
+      for (const item of items) {
+        const rect = item.getBoundingClientRect();
+        const centerX = rect.left + rect.width / 2;
+        const dist = Math.abs(e.clientX - centerX);
+        const influence = Math.exp(-(dist * dist) / 4800);
+        const scale = 1 + influence * 0.42;
+        const lift = influence * 10;
+        item.style.transform = `translateY(${-lift.toFixed(1)}px) scale(${scale.toFixed(3)})`;
+      }
+    });
+
+    dock.addEventListener('pointerleave', () => {
+      for (const item of items) item.style.transform = '';
+    });
+
+    dock.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-r2-dock]');
+      if (!btn) return;
+      const action = btn.dataset.r2Dock;
+      if (action === 'drawer') {
+        document.querySelector('[data-act="side"]')?.click();
+      } else if (action === 'new') {
+        root.RatelAgentStudio?.close?.();
+        root.RatelExtraTools?.close?.();
+        document.querySelector('[data-act="new"]')?.click();
+      } else if (action === 'voice') {
+        document.getElementById('nc-open-btn')?.click();
+      } else if (action === 'builder') {
+        root.RatelAgentStudio?.close?.();
+        root.RatelExtraTools?.close?.();
+        document.querySelector('[data-act="startbuilder"]')?.click();
+      } else if (action === 'studio') {
+        if (root.RatelAgentStudio?.openMode) root.RatelAgentStudio.openMode('mission');
+        else document.querySelector('[data-studio="open"]')?.click();
+      } else if (action === 'maps') {
+        document.querySelector('[data-act="openmapsprospector"]')?.click();
+      } else if (action === 'extras') {
+        if (document.documentElement.dataset.mode !== 'advanced' && typeof root.RatelToggleDark === 'function') {
+          root.RatelToggleDark();
+        }
+        setTimeout(() => root.RatelExtraTools?.open?.('converter'), 40);
+      } else if (action === 'memory') {
+        document.querySelector('[data-memory="open"]')?.click();
+      } else if (action === 'tools') {
+        document.getElementById('productivity-open')?.click();
+      }
+    });
+
+    // Scrim clicável para fechar a gaveta flutuante de conversas
+    const appEl = document.getElementById('app');
+    if (appEl && !appEl.querySelector('.r2-drawer-scrim')) {
+      const scrim = document.createElement('div');
+      scrim.className = 'r2-drawer-scrim';
+      scrim.addEventListener('click', () => {
+        if (!appEl.classList.contains('closed')) {
+          document.querySelector('[data-act="side"]')?.click();
+        }
+      });
+      appEl.prepend(scrim);
+    }
+
+    // Faixa superior invisível para arrastar a janela no Electron
+    if (!document.querySelector('.r2-window-drag-strip')) {
+      const dragStrip = document.createElement('div');
+      dragStrip.className = 'r2-window-drag-strip';
+      document.body.prepend(dragStrip);
+    }
+  }
+
+  /**
+   * 4. Controles de Cenário 3D + HUD na Barra Cápsula Superior
+   */
+  function enhanceTopCapsule() {
+    const topHeader = document.querySelector('#main > header.top');
+    if (!topHeader || document.getElementById('r2-scene-pill')) return;
+
+    const scenePill = document.createElement('button');
+    scenePill.type = 'button';
+    scenePill.id = 'r2-scene-pill';
+    scenePill.className = 'r2-scene-pill';
+    scenePill.title = 'Trocar cenário 3D/Shader de fundo (5 mundos ao vivo)';
+    const curScene = root.RatelScenes2?.getScene?.() || { icon: '🌌', label: 'Vórtice Neural' };
+    scenePill.textContent = `${curScene.icon} ${curScene.label}`;
+    scenePill.addEventListener('click', () => {
+      root.RatelScenes2?.cycleScene?.();
+    });
+
+    const hudBtn = document.createElement('button');
+    hudBtn.type = 'button';
+    hudBtn.id = 'r2-hud-toggle';
+    hudBtn.className = `r2-hud-toggle${hudEnabled ? ' on' : ''}`;
+    hudBtn.textContent = hudEnabled ? 'HUD ON' : 'HUD OFF';
+    hudBtn.title = 'Ligar/desligar moldura de telemetria HUD técnica';
+    hudBtn.addEventListener('click', () => {
+      hudEnabled = !hudEnabled;
+      document.body.dataset.r2Hud = hudEnabled ? 'on' : 'off';
+      hudBtn.classList.toggle('on', hudEnabled);
+      hudBtn.textContent = hudEnabled ? 'HUD ON' : 'HUD OFF';
+      try {
+        if (root.localStorage) root.localStorage.setItem('ratel2_hud', hudEnabled ? 'on' : 'off');
+      } catch (_) {}
+    });
+
+    const anonBtn = document.getElementById('btn-anon-top');
+    if (anonBtn) {
+      topHeader.insertBefore(scenePill, anonBtn);
+      topHeader.insertBefore(hudBtn, anonBtn);
+    } else {
+      topHeader.append(scenePill, hudBtn);
+    }
+  }
+
+  /**
+   * 5. Telemetria HUD Técnica nos 4 Cantos com Odômetro
+   */
+  function buildHudFrame() {
+    if (document.getElementById('r2-hud-frame')) return;
+    const hud = document.createElement('div');
+    hud.id = 'r2-hud-frame';
+    hud.className = 'r2-hud-frame';
+    hud.setAttribute('aria-hidden', 'true');
+    hud.innerHTML = `
+      <span class="r2-hud-corner r2-hud-tl"></span>
+      <span class="r2-hud-corner r2-hud-tr"></span>
+      <span class="r2-hud-corner r2-hud-bl"></span>
+      <span class="r2-hud-corner r2-hud-br"></span>
+      <div class="r2-hud-meta r2-hud-meta-bl">
+        <span class="r2-hud-rec"><i></i>LIVE</span>
+        <span>FPS <span class="r2-odometer" id="r2-hud-fps">60</span></span>
+        <span id="r2-hud-scene">VÓRTICE NEURAL</span>
+      </div>
+      <div class="r2-hud-meta r2-hud-meta-br">
+        <span id="r2-hud-model">QWEN3.5:4B</span>
+        <span>·</span>
+        <span class="r2-odometer" id="r2-hud-tokens">256K TOK</span>
+      </div>
+    `;
+    document.body.appendChild(hud);
+    document.body.dataset.r2Hud = hudEnabled ? 'on' : 'off';
+
+    setInterval(() => {
+      if (!hudEnabled || document.hidden) return;
+      const fpsEl = document.getElementById('r2-hud-fps');
+      const scEl = document.getElementById('r2-hud-scene');
+      const modEl = document.getElementById('r2-hud-model');
+      const tokEl = document.getElementById('r2-hud-tokens');
+
+      if (fpsEl && root.RatelScenes2?.getFps) fpsEl.textContent = String(root.RatelScenes2.getFps());
+      if (scEl && root.RatelScenes2?.getScene) scEl.textContent = root.RatelScenes2.getScene().label.toUpperCase();
+      const mname = document.getElementById('mname')?.textContent?.trim();
+      if (modEl && mname) modEl.textContent = mname.toUpperCase().slice(0, 22);
+      const tlbl = document.getElementById('tok-lbl')?.textContent?.trim();
+      if (tokEl && tlbl) tokEl.textContent = tlbl.toUpperCase();
+
+      // Atualiza indicador ativo do Dock + estado hero/chat
+      const mainEl = document.getElementById('main');
+      const inChat = Boolean(mainEl && !mainEl.classList.contains('hero'));
+      document.body.dataset.inChat = String(inChat);
+
+      const studioOpen = !document.getElementById('agent-studio')?.hidden;
+      const mapsOpen = studioOpen && !document.getElementById('as-view-maps')?.hidden;
+      const extrasOpen = !document.getElementById('extra-tools')?.hidden;
+      const drawerOpen = !document.getElementById('app')?.classList.contains('closed');
+      const anonOn = document.documentElement.dataset.anonymous === 'true';
+
+      document.querySelectorAll('#r2-dock .r2-dock-item').forEach((item) => {
+        const k = item.dataset.r2Dock;
+        const isOn =
+          (k === 'drawer' && drawerOpen) ||
+          (k === 'studio' && studioOpen && !mapsOpen) ||
+          (k === 'maps' && mapsOpen) ||
+          (k === 'extras' && extrasOpen) ||
+          (k === 'anon' && anonOn);
+        item.classList.toggle('active', Boolean(isOn));
+      });
+    }, 650);
+  }
+
+  /**
+   * 6. Borda Elétrica Real em Canvas (Crackling Lightning Perimeter)
+   */
+  function attachElectricBorder(hostEl) {
+    if (!hostEl || hostEl.querySelector(':scope > .r2-electric-canvas')) return;
+    const c = document.createElement('canvas');
+    c.className = 'r2-electric-canvas';
+    c.setAttribute('aria-hidden', 'true');
+    hostEl.prepend(c);
+
+    const ctx = c.getContext('2d');
+    let phase = 0;
+
+    function drawBoltRect() {
+      requestAnimationFrame(drawBoltRect);
+      if (document.hidden) return;
+      const isBusy =
+        hostEl.dataset.busy === 'true' ||
+        hostEl.dataset.running === 'true' ||
+        hostEl.classList.contains('r2-electric-active');
+      if (!isBusy) return;
+
+      const w = (c.width = hostEl.offsetWidth + 24);
+      const h = (c.height = hostEl.offsetHeight + 24);
+      if (w < 30 || h < 30) return;
+
+      ctx.clearRect(0, 0, w, h);
+      phase += 0.22;
+
+      const col = getAccentColor();
+      ctx.strokeStyle = col;
+      ctx.shadowColor = col;
+      ctx.shadowBlur = 12;
+      ctx.lineWidth = 1.7;
+
+      const pad = 12;
+      const pts = [];
+      const segsH = 26;
+      const segsV = 10;
+
+      // Top edge
+      for (let i = 0; i <= segsH; i++) {
+        const x = pad + ((w - pad * 2) * i) / segsH;
+        const jitter = (Math.sin(i * 2.1 + phase * 3.1) + Math.cos(i * 4.7 - phase * 2.3)) * 2.2;
+        pts.push([x, pad + jitter]);
+      }
+      // Right edge
+      for (let i = 1; i <= segsV; i++) {
+        const y = pad + ((h - pad * 2) * i) / segsV;
+        const jitter = Math.sin(i * 3.3 + phase * 3.8) * 2.2;
+        pts.push([w - pad + jitter, y]);
+      }
+      // Bottom edge
+      for (let i = segsH - 1; i >= 0; i--) {
+        const x = pad + ((w - pad * 2) * i) / segsH;
+        const jitter = Math.cos(i * 2.5 + phase * 2.9) * 2.2;
+        pts.push([x, h - pad + jitter]);
+      }
+      // Left edge
+      for (let i = segsV - 1; i >= 0; i--) {
+        const y = pad + ((h - pad * 2) * i) / segsV;
+        const jitter = Math.sin(i * 3.1 - phase * 3.4) * 2.2;
+        pts.push([pad + jitter, y]);
+      }
+
+      ctx.beginPath();
+      pts.forEach(([x, y], idx) => {
+        if (idx === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.closePath();
+      ctx.stroke();
+    }
+    requestAnimationFrame(drawBoltRect);
+  }
+
+  /**
+   * 7. Botão com Shader Fluido orgânico (inspirado no Botão com Shader Laranja)
+   */
+  function attachFluidButtonShader(btn) {
+    if (!btn || btn.classList.contains('r2-shader-btn')) return;
+    btn.classList.add('r2-shader-btn');
+    const c = document.createElement('canvas');
+    c.className = 'r2-btn-shader-canvas';
+    c.setAttribute('aria-hidden', 'true');
+    btn.prepend(c);
+
+    const ctx = c.getContext('2d');
+    const offset = Math.random() * 20;
+    let hovered = false;
+    btn.addEventListener('pointerenter', () => { hovered = true; });
+    btn.addEventListener('pointerleave', () => { hovered = false; });
+
+    function drawBtn(now) {
+      requestAnimationFrame(drawBtn);
+      if (document.hidden || btn.offsetParent === null) return;
+      const w = (c.width = Math.max(80, Math.round(btn.offsetWidth * 0.5)));
+      const h = (c.height = Math.max(28, Math.round(btn.offsetHeight * 0.5)));
+      const t = now * (hovered ? 0.0028 : 0.0011) + offset;
+
+      ctx.clearRect(0, 0, w, h);
+      const isAdv = document.documentElement.dataset.mode === 'advanced';
+      const c1 = isAdv ? 'rgba(255, 64, 86, 0.85)' : 'rgba(245, 165, 20, 0.85)';
+      const c2 = isAdv ? 'rgba(255, 140, 120, 0.7)' : 'rgba(255, 224, 115, 0.75)';
+
+      for (let b = 0; b < 3; b++) {
+        const bx = w * (0.25 + 0.5 * (0.5 + 0.5 * Math.sin(t + b * 2.1)));
+        const by = h * (0.2 + 0.6 * (0.5 + 0.5 * Math.cos(t * 1.3 + b * 1.7)));
+        const r = Math.max(w, h) * (0.45 + b * 0.12);
+        const g = ctx.createRadialGradient(bx, by, 0, bx, by, r);
+        g.addColorStop(0, b % 2 === 0 ? c2 : c1);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, w, h);
+      }
+    }
+    requestAnimationFrame(drawBtn);
+  }
+
+  /**
+   * 8. Cards Holográficos 3D + Cursor com Campo de Caracteres + Mira Seguidora
+   */
+  function initInteractiveEffects() {
+    // Retícula Mira Seguidora
+    let reticle = document.getElementById('r2-reticle');
+    if (!reticle) {
+      reticle = document.createElement('div');
+      reticle.id = 'r2-reticle';
+      reticle.className = 'r2-reticle';
+      reticle.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(reticle);
+    }
+
+    // Cursor com Campo de Caracteres (Canvas leve em áreas vazias do Hero)
+    let charCanvas = document.getElementById('r2-char-canvas');
+    if (!charCanvas) {
+      charCanvas = document.createElement('canvas');
+      charCanvas.id = 'r2-char-canvas';
+      charCanvas.className = 'r2-char-canvas';
+      charCanvas.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(charCanvas);
+    }
+    const cCtx = charCanvas.getContext('2d');
+    const sparks = [];
+    const symbols = ['·', '+', '◈', '×', '0', '1', '◇'];
+    let lastSpawn = 0;
+
+    function tickChars() {
+      requestAnimationFrame(tickChars);
+      if (document.hidden || !sparks.length) return;
+      if (charCanvas.width !== window.innerWidth || charCanvas.height !== window.innerHeight) {
+        charCanvas.width = window.innerWidth;
+        charCanvas.height = window.innerHeight;
+      }
+      cCtx.clearRect(0, 0, charCanvas.width, charCanvas.height);
+      const col = getAccentColor();
+      cCtx.font = '600 10px Consolas, monospace';
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const sp = sparks[i];
+        sp.life -= 0.032;
+        sp.y -= 0.4;
+        if (sp.life <= 0) {
+          sparks.splice(i, 1);
+          continue;
+        }
+        cCtx.fillStyle = col;
+        cCtx.globalAlpha = sp.life * 0.42;
+        cCtx.fillText(sp.ch, sp.x, sp.y);
+      }
+    }
+    requestAnimationFrame(tickChars);
+
+    document.addEventListener(
+      'pointermove',
+      (e) => {
+        // Campo de caracteres apenas na tela inicial limpa
+        const mainEl = document.getElementById('main');
+        const onHeroStage = mainEl && mainEl.classList.contains('hero') && !mainEl.hidden;
+        if (onHeroStage && Date.now() - lastSpawn > 55 && !e.target.closest('button, input, textarea, aside')) {
+          lastSpawn = Date.now();
+          sparks.push({
+            x: e.clientX + (Math.random() - 0.5) * 28,
+            y: e.clientY + (Math.random() - 0.5) * 28,
+            ch: symbols[Math.floor(Math.random() * symbols.length)],
+            life: 1
+          });
+          if (sparks.length > 26) sparks.shift();
+        }
+
+        // Inclinação 3D Holográfica nos Cards
+        const card = e.target && e.target.closest ? e.target.closest(HOLO_CARD_SELECTOR) : null;
+        if (card) {
+          card.classList.add('r2-holo-card');
+          const r = card.getBoundingClientRect();
+          const nx = (e.clientX - r.left) / Math.max(1, r.width) - 0.5;
+          const ny = (e.clientY - r.top) / Math.max(1, r.height) - 0.5;
+          card.style.transform = `perspective(900px) rotateX(${(-ny * 5).toFixed(2)}deg) rotateY(${(nx * 5).toFixed(2)}deg) translateY(-2px)`;
+          card.style.setProperty('--holo-angle', `${Math.round(115 + nx * 70)}deg`);
+        }
+
+        // Mira Seguidora em botões/pills selecionados
+        const target = e.target && e.target.closest ? e.target.closest(RETICLE_TARGET_SELECTOR) : null;
+        if (target && hudEnabled) {
+          const r = target.getBoundingClientRect();
+          reticle.style.width = `${Math.round(r.width + 6)}px`;
+          reticle.style.height = `${Math.round(r.height + 6)}px`;
+          reticle.style.transform = `translate3d(${Math.round(r.left - 3)}px, ${Math.round(r.top - 3)}px, 0)`;
+          reticle.classList.add('on');
+        } else {
+          reticle.classList.remove('on');
+        }
+      },
+      { passive: true }
+    );
+
+    document.addEventListener(
+      'pointerout',
+      (e) => {
+        const card = e.target && e.target.closest ? e.target.closest(HOLO_CARD_SELECTOR) : null;
+        if (card && (!e.relatedTarget || !card.contains(e.relatedTarget))) {
+          card.style.transform = '';
+        }
+      },
+      { passive: true }
+    );
+  }
+
+  /**
+   * 9. Subtítulo Rotativo Cinematográfico no Hero
+   */
+  function initHeroPhraseRotator() {
+    const hh = document.querySelector('#main .hh');
+    if (!hh || document.getElementById('r2-hero-rotator')) return;
+    const pill = document.createElement('div');
+    pill.id = 'r2-hero-rotator';
+    pill.className = 'r2-hero-rotator';
+    pill.innerHTML = '<span>⚡</span><strong id="r2-hero-phrase"></strong>';
+    hh.appendChild(pill);
+
+    const phraseEl = document.getElementById('r2-hero-phrase');
+    let idx = 0;
+    phraseEl.textContent = HERO_PHRASES[0];
+    setInterval(() => {
+      if (document.hidden) return;
+      phraseEl.classList.add('fading');
+      setTimeout(() => {
+        idx = (idx + 1) % HERO_PHRASES.length;
+        phraseEl.textContent = HERO_PHRASES[idx];
+        phraseEl.classList.remove('fading');
+      }, 240);
+    }, 3400);
+  }
+
+  /**
+   * 10. Divisória Arrastável (Split-Pane Resizer) entre o Chat e o App Builder Live Preview
+   */
+  function initBuilderResizer() {
+    const appEl = document.getElementById('app');
+    const builderPanel = document.getElementById('builder-panel');
+    if (!appEl || !builderPanel || document.getElementById('r2-builder-resizer')) return;
+
+    const handle = document.createElement('div');
+    handle.id = 'r2-builder-resizer';
+    handle.className = 'r2-builder-resizer';
+    handle.setAttribute('role', 'separator');
+    handle.setAttribute('aria-orientation', 'vertical');
+    handle.setAttribute('aria-label', 'Arraste para ajustar o tamanho do Chat e do Live Preview');
+    handle.title = 'Arraste para redimensionar · Duplo clique para dividir 50% / 50%';
+    appEl.insertBefore(handle, builderPanel);
+
+    const applySplit = (pct) => {
+      const clamped = Math.max(26, Math.min(74, Number(pct) || 46));
+      appEl.style.setProperty('--r2-split-left', `${clamped.toFixed(1)}%`);
+      try {
+        if (root.localStorage) root.localStorage.setItem('ratel2_split_left', clamped.toFixed(1));
+      } catch (_) {}
+    };
+
+    try {
+      const saved = root.localStorage && Number(root.localStorage.getItem('ratel2_split_left'));
+      if (saved && saved >= 26 && saved <= 74) {
+        appEl.style.setProperty('--r2-split-left', `${saved.toFixed(1)}%`);
+      }
+    } catch (_) {}
+
+    let dragging = false;
+
+    handle.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      dragging = true;
+      handle.classList.add('dragging');
+      document.body.classList.add('r2-resizing-builder');
+      handle.setPointerCapture?.(e.pointerId);
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const rect = appEl.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const pct = ((e.clientX - rect.left) / rect.width) * 100;
+      applySplit(pct);
+    });
+
+    const stopDrag = () => {
+      if (!dragging) return;
+      dragging = false;
+      handle.classList.remove('dragging');
+      document.body.classList.remove('r2-resizing-builder');
+    };
+    window.addEventListener('pointerup', stopDrag);
+    window.addEventListener('pointercancel', stopDrag);
+
+    handle.addEventListener('dblclick', () => {
+      applySplit(50);
+    });
+  }
+
+  function init() {
+    if (typeof document === 'undefined') return;
+    document.body.dataset.ratel2 = 'true';
+
+    // Inicia com a gaveta flutuante recolhida para revelar o palco espacial 3D limpo
+    const appEl = document.getElementById('app');
+    if (appEl && !appEl.classList.contains('closed')) {
+      appEl.classList.add('closed');
+    }
+
+    root.RatelScenes2?.init?.();
+    runStardustPreloader();
+    buildMagneticDock();
+    enhanceTopCapsule();
+    buildHudFrame();
+    initHeroPhraseRotator();
+    initInteractiveEffects();
+    initBuilderResizer();
+
+    // Borda Elétrica no Composer e no Prospector Google Maps
+    const comp = document.querySelector('.comp');
+    if (comp) attachElectricBorder(comp);
+    const mpBanner = document.getElementById('mp-progress-banner');
+    if (mpBanner) attachElectricBorder(mpBanner);
+
+    // Botões com Shader Fluido nos CTAs principais
+    document.querySelectorAll('.new, #mp-start-btn, #et-vid-generate-btn, #as-start').forEach((btn) => {
+      attachFluidButtonShader(btn);
+    });
+
+    // Conecta cortina cinematográfica ao alternador Modo Padrão ↔ Modo Dark
+    const origToggleDark = root.RatelToggleDark;
+    if (typeof origToggleDark === 'function' && !origToggleDark._r2Wrapped) {
+      const wrapped = function (...args) {
+        triggerModeCurtain();
+        return origToggleDark.apply(this, args);
+      };
+      wrapped._r2Wrapped = true;
+      root.RatelToggleDark = wrapped;
+    }
+  }
+
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', init, { once: true });
+    } else {
+      init();
+    }
+  }
+
+  return {
+    HERO_PHRASES,
+    init,
+    triggerModeCurtain,
+    attachElectricBorder,
+    attachFluidButtonShader
+  };
+});

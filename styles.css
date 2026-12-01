@@ -284,7 +284,7 @@ button {
   position: relative;
 }
 
-aside {
+.app > aside:first-of-type {
   width: 280px;
   flex: none;
   background: var(--s1);
@@ -296,7 +296,7 @@ aside {
   transition: margin-left .35s var(--ease-out), transform .35s var(--ease-out), background var(--dur-slow) var(--ease-out);
 }
 
-.app.closed aside {
+.app.closed > aside:first-of-type {
   margin-left: -281px;
 }
 

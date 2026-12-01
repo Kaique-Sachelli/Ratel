@@ -1,0 +1,986 @@
+/* ==========================================================================
+   RATEL 2.0 — HÍBRIDO SUPREMO (Refatoração Completa do Design)
+   Mantém 100% da Logo oficial do Ratel e todas as funcionalidades,
+   reconstruindo completamente o layout, superfícies, navegação, HUD e 3D.
+   ========================================================================== */
+
+:root {
+  --r2-glass-bg: rgba(248, 246, 242, 0.72);
+  --r2-glass-strong: rgba(252, 250, 247, 0.88);
+  --r2-glass-bd: rgba(20, 17, 15, 0.11);
+  --r2-dock-bg: rgba(246, 244, 240, 0.82);
+  --r2-hud-tx: rgba(20, 17, 15, 0.62);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --r2-glass-bg: rgba(20, 17, 16, 0.68);
+    --r2-glass-strong: rgba(24, 20, 18, 0.88);
+    --r2-glass-bd: rgba(255, 240, 220, 0.11);
+    --r2-dock-bg: rgba(18, 15, 14, 0.82);
+    --r2-hud-tx: rgba(232, 230, 225, 0.62);
+  }
+}
+
+:root[data-theme="dark"] {
+  --r2-glass-bg: rgba(20, 17, 16, 0.68);
+  --r2-glass-strong: rgba(24, 20, 18, 0.88);
+  --r2-glass-bd: rgba(255, 240, 220, 0.11);
+  --r2-dock-bg: rgba(18, 15, 14, 0.82);
+  --r2-hud-tx: rgba(232, 230, 225, 0.62);
+}
+
+:root[data-mode="advanced"] {
+  --r2-glass-bg: rgba(10, 9, 15, 0.72);
+  --r2-glass-strong: rgba(14, 12, 20, 0.9);
+  --r2-glass-bd: rgba(255, 64, 86, 0.22);
+  --r2-dock-bg: rgba(10, 8, 14, 0.86);
+  --r2-hud-tx: rgba(255, 175, 190, 0.68);
+}
+
+:root[data-anonymous="true"] {
+  --r2-glass-bg: rgba(42, 44, 49, 0.82);
+  --r2-glass-strong: rgba(46, 48, 54, 0.92);
+  --r2-glass-bd: rgba(200, 206, 216, 0.18);
+  --r2-dock-bg: rgba(38, 40, 45, 0.9);
+  --r2-hud-tx: rgba(200, 206, 216, 0.6);
+}
+
+/* --------------------------------------------------------------------------
+   1. Arquitetura Espacial: Fim da Sidebar Fixa → Gaveta Flutuante em Vidro
+   -------------------------------------------------------------------------- */
+body[data-ratel2="true"] .app {
+  position: relative;
+  overflow: hidden;
+}
+
+body[data-ratel2="true"] .app > aside:not(#builder-panel) {
+  position: fixed !important;
+  top: 14px;
+  left: 14px;
+  bottom: 84px;
+  width: 288px !important;
+  min-width: 288px !important;
+  z-index: 640;
+  border-radius: 22px;
+  background: var(--r2-glass-strong) !important;
+  border: 1px solid var(--r2-glass-bd) !important;
+  box-shadow:
+    0 24px 68px rgba(0, 0, 0, 0.42),
+    0 0 0 1px rgba(255, 255, 255, 0.05) inset;
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  transform: translate3d(-320px, 0, 0) scale(0.97);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform 340ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 240ms ease;
+}
+
+body[data-ratel2="true"] .app:not(.closed) > aside:not(#builder-panel) {
+  transform: translate3d(0, 0, 0) scale(1);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Backdrop sutil quando a gaveta flutuante está aberta */
+.r2-drawer-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 630;
+  background: rgba(5, 5, 10, 0.34);
+  backdrop-filter: blur(3px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 240ms ease;
+}
+
+body[data-ratel2="true"] .app:not(.closed) .r2-drawer-scrim {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Área principal ocupa 100% da janela com espaço reservado ao Dock Magnético */
+body[data-ratel2="true"] .main,
+body[data-ratel2="true"] .agent-studio,
+body[data-ratel2="true"] .extra-tools {
+  width: 100%;
+  flex: 1;
+  min-width: 0;
+}
+
+/* Split-screen limpo e redimensionável quando o App Builder Live Preview está aberto */
+body[data-ratel2="true"] .app.with-builder #main {
+  flex: 0 0 var(--r2-split-left, 46%);
+  max-width: var(--r2-split-left, 46%);
+  width: var(--r2-split-left, 46%);
+  min-width: 300px;
+  overflow: hidden;
+  border-right: 0;
+}
+
+body[data-ratel2="true"] .app.with-builder #main .cw {
+  width: calc(100% - 20px);
+  max-width: calc(100% - 20px);
+}
+
+/* Alça divisória arrastável entre Chat e App Builder Live Preview */
+.r2-builder-resizer {
+  display: none;
+  flex: 0 0 8px;
+  width: 8px;
+  cursor: col-resize;
+  position: relative;
+  z-index: 25;
+  background: transparent;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  touch-action: none;
+  transition: background-color 150ms ease;
+}
+
+body[data-ratel2="true"] .app.with-builder .r2-builder-resizer {
+  display: flex;
+}
+
+.r2-builder-resizer::before {
+  content: '';
+  width: 2px;
+  height: 100%;
+  background: var(--r2-glass-bd);
+  transition: background-color 150ms ease, width 150ms ease;
+}
+
+.r2-builder-resizer::after {
+  content: '';
+  position: absolute;
+  width: 4px;
+  height: 46px;
+  border-radius: 99px;
+  background: rgba(var(--accent-rgb, 232, 163, 23), 0.55);
+  box-shadow: 0 0 12px rgba(var(--accent-rgb, 232, 163, 23), 0.35);
+  opacity: 0.72;
+  transition: opacity 150ms ease, transform 150ms ease, background-color 150ms ease;
+}
+
+.r2-builder-resizer:hover::before,
+.r2-builder-resizer.dragging::before {
+  background: var(--mel);
+}
+
+.r2-builder-resizer:hover::after,
+.r2-builder-resizer.dragging::after {
+  opacity: 1;
+  background: var(--mel);
+  transform: scaleY(1.2);
+}
+
+body.r2-resizing-builder {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+body.r2-resizing-builder iframe {
+  pointer-events: none !important;
+}
+
+body[data-ratel2="true"] #builder-panel {
+  flex: 1 1 0%;
+  width: auto !important;
+  min-width: 280px;
+  margin-left: 0 !important;
+  padding: 0 !important;
+  gap: 0 !important;
+  border-right: 0 !important;
+  position: relative;
+  z-index: 10;
+  background: var(--r2-glass-strong);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border-left: 1px solid var(--r2-glass-bd);
+}
+
+body[data-ratel2="true"] #builder-panel[hidden] {
+  display: none !important;
+}
+
+body[data-ratel2="true"] #builder-panel .builder-header {
+  padding: 14px 148px 12px 16px;
+  background: var(--r2-glass-bg);
+  border-bottom: 1px solid var(--r2-glass-bd);
+}
+
+body[data-ratel2="true"] #builder-panel .builder-stage {
+  padding-bottom: 84px;
+}
+
+body[data-ratel2="true"] .main .stage {
+  padding-bottom: 84px;
+}
+
+body[data-ratel2="true"] .agent-studio .as-workspace,
+body[data-ratel2="true"] .extra-tools .et-body {
+  padding-bottom: 96px;
+}
+
+body[data-ratel2="true"] .agent-studio .as-chat-note {
+  margin-bottom: 34px;
+}
+
+/* --------------------------------------------------------------------------
+   2. Barra Superior Flutuante em Cápsula (Capsule Navbar)
+   -------------------------------------------------------------------------- */
+body[data-ratel2="true"] .main > header.top {
+  margin: 12px auto 0;
+  width: fit-content;
+  max-width: calc(100% - 170px);
+  min-height: 48px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--r2-glass-bg) !important;
+  border: 1px solid var(--r2-glass-bd) !important;
+  box-shadow:
+    0 12px 34px rgba(0, 0, 0, 0.18),
+    0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+  -webkit-app-region: no-drag;
+}
+
+body[data-ratel2="true"] .app.with-builder .main > header.top {
+  width: calc(100% - 20px);
+  max-width: calc(100% - 20px);
+  border-radius: 18px;
+  padding: 8px 12px;
+  justify-content: flex-start;
+}
+
+/* Faixa invisível no topo para arrastar a janela Electron livremente */
+.r2-window-drag-strip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 140px;
+  height: 14px;
+  z-index: 620;
+  -webkit-app-region: drag;
+}
+
+/* Seletor de Cenários 3D na cápsula superior */
+.r2-scene-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--r2-glass-bd);
+  background: rgba(var(--accent-rgb, 232, 163, 23), 0.08);
+  color: var(--tx);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 180ms ease, background-color 180ms ease, transform 160ms ease;
+}
+
+.r2-scene-pill:hover {
+  border-color: var(--mel);
+  background: rgba(var(--accent-rgb, 232, 163, 23), 0.18);
+  transform: translateY(-1px);
+}
+
+.r2-hud-toggle {
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--r2-glass-bd);
+  background: transparent;
+  color: var(--mu);
+  font: 600 10.5px/1.2 var(--font-mono, Consolas, monospace);
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  transition: border-color 180ms ease, color 180ms ease, background-color 180ms ease;
+}
+
+.r2-hud-toggle.on {
+  color: var(--mel);
+  border-color: rgba(var(--accent-rgb, 232, 163, 23), 0.45);
+  background: rgba(var(--accent-rgb, 232, 163, 23), 0.1);
+}
+
+/* Remove da tela principal botões já presentes no Dock Magnético inferior (zero duplicidade) */
+body[data-ratel2="true"] #btn-anon-top,
+body[data-ratel2="true"] #btn-anon-side,
+body[data-ratel2="true"] #main > header.top > button[data-act="side"],
+body[data-ratel2="true"] #btn-builder,
+body[data-ratel2="true"] #nc-open-btn,
+body[data-ratel2="true"] .chip[data-act="toggleanon"],
+body[data-ratel2="true"] .chip[data-act="startnatural"],
+body[data-ratel2="true"] .chip[data-act="startbuilder"],
+body[data-ratel2="true"] .chip[data-act="openmapsprospector"],
+body[data-ratel2="true"] .chip[data-act="openextras"] {
+  display: none !important;
+}
+
+/* --------------------------------------------------------------------------
+   3. Palco 3D / Shader WebGL de Fundo (5 Cenários ao Vivo)
+   -------------------------------------------------------------------------- */
+.r2-stage-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.92;
+  transition: opacity 420ms ease;
+}
+
+body[data-ratel2="true"] .main:not(.hero) ~ .r2-stage-canvas,
+body[data-ratel2="true"][data-in-chat="true"] .r2-stage-canvas {
+  opacity: 0.24;
+}
+
+:root[data-anonymous="true"] .r2-stage-canvas {
+  opacity: 0.12 !important;
+  filter: grayscale(1);
+}
+
+/* Esconde o ambient simples anterior pois agora temos os 5 cenários WebGL/3D */
+body[data-ratel2="true"] .ratel-ambient-bg {
+  display: none !important;
+}
+
+/* Eclipse Corona CSS complementar atrás da Logo no Hero quando cenário = eclipse */
+body[data-ratel2="true"][data-r2-scene="eclipse"] .main.hero .hh {
+  position: relative;
+}
+
+body[data-ratel2="true"][data-r2-scene="eclipse"] .main.hero .hh::before {
+  content: '';
+  position: absolute;
+  top: -70px;
+  left: 50%;
+  width: 340px;
+  height: 340px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: conic-gradient(
+    from var(--beam-angle, 0deg),
+    #38bdf8,
+    #34d399,
+    #f59e0b,
+    #ff4056,
+    #c084fc,
+    #6366f1,
+    #38bdf8
+  );
+  filter: blur(42px);
+  opacity: 0.42;
+  pointer-events: none;
+  z-index: -1;
+  animation: ratel-beam-spin 11s linear infinite;
+}
+
+body[data-ratel2="true"] .main.hero .hh #hl {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  border-radius: 26px;
+  background: var(--r2-glass-bg);
+  border: 1px solid rgba(var(--accent-rgb, 232, 163, 23), 0.35);
+  box-shadow:
+    0 18px 46px rgba(0, 0, 0, 0.28),
+    0 0 36px rgba(var(--accent-rgb, 232, 163, 23), 0.24);
+  backdrop-filter: blur(12px);
+  transition: transform 280ms var(--ease-spring, ease), box-shadow 260ms ease;
+}
+
+body[data-ratel2="true"] .main.hero .hh #hl:hover {
+  transform: scale(1.09) rotate(-2deg);
+  box-shadow:
+    0 22px 58px rgba(0, 0, 0, 0.36),
+    0 0 52px rgba(var(--accent-rgb, 232, 163, 23), 0.46);
+}
+
+/* Subtítulo rotativo animado no Hero */
+.r2-hero-rotator {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: var(--r2-glass-bg);
+  border: 1px solid var(--r2-glass-bd);
+  font-size: 12px;
+  color: var(--mu);
+  backdrop-filter: blur(10px);
+}
+
+.r2-hero-rotator strong {
+  color: var(--mel);
+  font-weight: 600;
+  min-width: 210px;
+  text-align: left;
+  display: inline-block;
+  transition: opacity 220ms ease, transform 220ms ease;
+}
+
+.r2-hero-rotator strong.fading {
+  opacity: 0;
+  transform: translateY(4px);
+}
+
+/* Composer Vidro 2.0 + Borda Elétrica Canvas */
+body[data-ratel2="true"] .comp {
+  background: var(--r2-glass-strong) !important;
+  border: 1px solid var(--r2-glass-bd) !important;
+  border-radius: 22px !important;
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  box-shadow:
+    0 18px 50px rgba(0, 0, 0, 0.24),
+    0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+}
+
+/* Remove o retângulo sólido de outline interno do textarea dentro da caixa do composer */
+.comp textarea#in,
+.comp textarea#in:focus,
+.comp textarea#in:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+  border: none !important;
+}
+
+.r2-electric-canvas {
+  position: absolute;
+  inset: -12px;
+  width: calc(100% + 24px);
+  height: calc(100% + 24px);
+  pointer-events: none;
+  z-index: 4;
+  opacity: 0;
+  transition: opacity 240ms ease;
+}
+
+.comp[data-busy="true"] .r2-electric-canvas,
+.mp-progress-banner[data-running="true"] .r2-electric-canvas,
+.r2-electric-active > .r2-electric-canvas {
+  opacity: 1;
+}
+
+/* --------------------------------------------------------------------------
+   4. Dock Magnético Estilo macOS na Base (Navegação Principal 2.0)
+   -------------------------------------------------------------------------- */
+.r2-dock-wrap {
+  position: fixed;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 660;
+  display: flex;
+  align-items: flex-end;
+  pointer-events: none;
+}
+
+.r2-dock {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 22px;
+  background: var(--r2-dock-bg);
+  border: 1px solid var(--r2-glass-bd);
+  box-shadow:
+    0 18px 48px rgba(0, 0, 0, 0.42),
+    0 0 0 1px rgba(255, 255, 255, 0.06) inset;
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+}
+
+.r2-dock-sep {
+  width: 1px;
+  height: 28px;
+  background: var(--r2-glass-bd);
+  margin: 0 2px;
+}
+
+.r2-dock-item {
+  position: relative;
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.02));
+  color: var(--tx);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 19px;
+  cursor: pointer;
+  transform-origin: center bottom;
+  transition:
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    background-color 180ms ease;
+  will-change: transform;
+}
+
+.r2-dock-item:hover {
+  border-color: var(--mel);
+  box-shadow: 0 8px 22px rgba(var(--accent-rgb, 232, 163, 23), 0.3);
+}
+
+.r2-dock-item.active {
+  border-color: var(--mel);
+  background: rgba(var(--accent-rgb, 232, 163, 23), 0.22);
+  box-shadow: 0 0 18px rgba(var(--accent-rgb, 232, 163, 23), 0.28);
+}
+
+.r2-dock-item.active::after {
+  content: '';
+  position: absolute;
+  bottom: -6px;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  transform: translateX(-50%);
+  background: var(--mel);
+  box-shadow: 0 0 8px var(--mel);
+}
+
+.r2-dock-tip {
+  position: absolute;
+  bottom: calc(100% + 12px);
+  left: 50%;
+  transform: translateX(-50%) translateY(6px);
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: rgba(12, 11, 16, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font: 600 11px/1.2 var(--font-sans, Manrope, system-ui, sans-serif);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease, transform 150ms ease;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4);
+}
+
+.r2-dock-item:hover .r2-dock-tip {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* --------------------------------------------------------------------------
+   5. Telemetria HUD Técnica nos 4 Cantos (Hero Visor Wireframe)
+   -------------------------------------------------------------------------- */
+.r2-hud-frame {
+  position: fixed;
+  inset: 10px;
+  z-index: 615;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 280ms ease;
+}
+
+.r2-hud-frame[hidden],
+body[data-r2-hud="off"] .r2-hud-frame,
+:root[data-anonymous="true"] .r2-hud-frame {
+  opacity: 0;
+}
+
+.r2-hud-corner {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border-color: rgba(var(--accent-rgb, 232, 163, 23), 0.45);
+  border-style: solid;
+}
+
+.r2-hud-tl { top: 0; left: 0; border-width: 1.5px 0 0 1.5px; border-radius: 4px 0 0 0; }
+.r2-hud-tr { top: 0; right: 0; border-width: 1.5px 1.5px 0 0; border-radius: 0 4px 0 0; }
+.r2-hud-bl { bottom: 0; left: 0; border-width: 0 0 1.5px 1.5px; border-radius: 0 0 0 4px; }
+.r2-hud-br { bottom: 0; right: 0; border-width: 0 1.5px 1.5px 0; border-radius: 0 0 4px 0; }
+
+.r2-hud-meta {
+  position: absolute;
+  font: 600 10px/1.4 var(--font-mono, Consolas, monospace);
+  letter-spacing: 0.08em;
+  color: var(--r2-hud-tx);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-transform: uppercase;
+}
+
+.r2-hud-meta-bl {
+  bottom: 10px;
+  left: 16px;
+}
+
+.r2-hud-meta-br {
+  bottom: 10px;
+  right: 16px;
+}
+
+.r2-hud-rec {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--mel);
+}
+
+.r2-hud-rec i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--mel);
+  box-shadow: 0 0 8px var(--mel);
+  animation: ratel-island-pulse 1.6s ease-in-out infinite;
+}
+
+/* Odômetro numérico suave */
+.r2-odometer {
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+  color: var(--tx);
+  font-weight: 700;
+}
+
+/* --------------------------------------------------------------------------
+   6. Cursor Campo de Caracteres + Mira Seguidora
+   -------------------------------------------------------------------------- */
+.r2-char-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.r2-reticle {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 650;
+  pointer-events: none;
+  border: 1.5px solid rgba(var(--accent-rgb, 232, 163, 23), 0.7);
+  border-radius: 14px;
+  box-shadow: 0 0 16px rgba(var(--accent-rgb, 232, 163, 23), 0.2);
+  opacity: 0;
+  transition:
+    transform 170ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 170ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 170ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 150ms ease;
+}
+
+.r2-reticle.on {
+  opacity: 1;
+}
+
+/* --------------------------------------------------------------------------
+   7. Cards Holográficos 3D (Inclinação 3D + Brilho Iridescente)
+   -------------------------------------------------------------------------- */
+.r2-holo-card {
+  transform-style: preserve-3d;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease, box-shadow 220ms ease;
+  will-change: transform;
+}
+
+.r2-holo-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    var(--holo-angle, 125deg),
+    transparent 20%,
+    rgba(255, 255, 255, 0.08) 42%,
+    rgba(var(--accent-rgb, 232, 163, 23), 0.16) 50%,
+    rgba(120, 210, 255, 0.12) 58%,
+    transparent 80%
+  );
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 220ms ease;
+}
+
+.r2-holo-card:hover::before {
+  opacity: 1;
+}
+
+/* Botões Shader Fluido WebGL/Canvas */
+.r2-shader-btn {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.r2-shader-btn > canvas.r2-btn-shader-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.72;
+  transition: opacity 220ms ease;
+}
+
+.r2-shader-btn:hover > canvas.r2-btn-shader-canvas {
+  opacity: 1;
+}
+
+/* --------------------------------------------------------------------------
+   8. Preloader Cinematográfico (Poeira Estelar com a Logo do Ratel) & Cortina
+   -------------------------------------------------------------------------- */
+.r2-preloader {
+  position: fixed;
+  inset: 0;
+  z-index: 9990;
+  background: #07060a;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  color: #f6f1eb;
+  transition: opacity 480ms ease, transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.r2-preloader.leaving {
+  opacity: 0;
+  transform: scale(1.06);
+  pointer-events: none;
+}
+
+.r2-preloader-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.r2-preloader-logo {
+  position: relative;
+  z-index: 2;
+  width: 82px;
+  height: 82px;
+  border-radius: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(var(--accent-rgb, 232, 163, 23), 0.5);
+  box-shadow: 0 0 60px rgba(var(--accent-rgb, 232, 163, 23), 0.35);
+  animation: r2-pre-logo 1.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.r2-preloader-title {
+  position: relative;
+  z-index: 2;
+  font: 700 13px/1.4 var(--font-mono, Consolas, monospace);
+  letter-spacing: 0.28em;
+  color: var(--mel, #E8A317);
+  text-transform: uppercase;
+}
+
+.r2-preloader-bar {
+  position: relative;
+  z-index: 2;
+  width: 180px;
+  height: 3px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.r2-preloader-bar i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, var(--mel, #E8A317), #fff);
+  transform: translateX(-100%);
+  animation: r2-pre-bar 1.05s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Cortina Dupla Cinematográfica ao trocar Modo Padrão ↔ Modo Dark */
+.r2-curtain {
+  position: fixed;
+  inset: 0;
+  z-index: 9950;
+  pointer-events: none;
+  display: flex;
+}
+
+.r2-curtain-half {
+  flex: 1;
+  background: linear-gradient(135deg, #09080e 0%, #1d101b 100%);
+  border-right: 1px solid rgba(var(--accent-rgb, 255, 64, 86), 0.55);
+  transform: scaleX(0);
+  transition: transform 280ms cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+.r2-curtain-left { transform-origin: left center; }
+.r2-curtain-right { transform-origin: right center; border-right: 0; border-left: 1px solid rgba(var(--accent-rgb, 255, 64, 86), 0.55); }
+
+.r2-curtain.closing .r2-curtain-half {
+  transform: scaleX(1);
+}
+
+/* --------------------------------------------------------------------------
+   9. Widgets 3D Exclusivos: Estação 3D Agêntica & Globo/Radar Prospector Maps
+   -------------------------------------------------------------------------- */
+body[data-ratel2="true"] #as-scene .as-room {
+  height: 300px !important;
+}
+
+.r2-factory3d-wrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: radial-gradient(ellipse at 50% 54%, #1b0f1d 0%, #09080f 74%);
+  overflow: hidden;
+}
+
+.r2-factory3d-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: grab;
+}
+
+.r2-factory3d-canvas:active {
+  cursor: grabbing;
+}
+
+.r2-factory3d-cams {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(12, 10, 18, 0.84);
+  border: 1px solid rgba(255, 64, 86, 0.32);
+  backdrop-filter: blur(10px);
+}
+
+.r2-factory3d-cam {
+  border: 0;
+  background: transparent;
+  color: #b7a6c0;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.r2-factory3d-cam.on,
+.r2-factory3d-cam:hover {
+  background: rgba(255, 64, 86, 0.24);
+  color: #fff;
+}
+
+/* Globo de Pontos 3D + Radar no Prospector Google Maps */
+.r2-maps-radar-bar {
+  display: grid;
+  grid-template-columns: 180px 1fr;
+  gap: 16px;
+  align-items: center;
+  padding: 14px 18px;
+  margin-bottom: 16px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(16, 13, 24, 0.92), rgba(24, 14, 24, 0.86));
+  border: 1px solid rgba(255, 64, 86, 0.28);
+  position: relative;
+  overflow: hidden;
+}
+
+.r2-globe-canvas {
+  width: 170px;
+  height: 136px;
+  display: block;
+}
+
+.r2-radar-info h4 {
+  margin: 0 0 6px;
+  font-size: 14px;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.r2-radar-info p {
+  margin: 0;
+  font-size: 12px;
+  color: #b8a8c2;
+  line-height: 1.5;
+}
+
+.r2-radar-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.r2-radar-badge {
+  font: 600 10.5px/1.2 var(--font-mono, Consolas, monospace);
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(255, 64, 86, 0.14);
+  border: 1px solid rgba(255, 64, 86, 0.34);
+  color: #ff98a6;
+}
+
+@keyframes r2-pre-logo {
+  0% { opacity: 0; transform: scale(0.75) translateY(14px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes r2-pre-bar {
+  to { transform: translateX(0); }
+}
+
+@media (max-width: 820px) {
+  body[data-ratel2="true"] .main > header.top {
+    width: calc(100% - 24px);
+    margin: 8px 12px 0;
+  }
+  .r2-maps-radar-bar {
+    grid-template-columns: 1fr;
+  }
+  .r2-hud-meta {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .r2-preloader,
+  .r2-curtain-half,
+  .r2-dock-item,
+  .r2-holo-card {
+    animation: none !important;
+    transition: none !important;
+  }
+}

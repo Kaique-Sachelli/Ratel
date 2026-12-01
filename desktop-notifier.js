@@ -31,14 +31,14 @@ function createDesktopNotifier({
   let currentAdvanced = false;
   let seq = 0;
 
-  const POPUP_WIDTH = 384;
-  const CARD_HEIGHT = 100;
-  const CARD_GAP = 8;
+  const POPUP_WIDTH = 392;
+  const CARD_HEIGHT = 96;
+  const CARD_GAP = 10;
   const MAX_VISIBLE = 3;
 
   function computePopupBounds(count = 1) {
     const visibleCount = Math.max(1, Math.min(MAX_VISIBLE, count));
-    const height = visibleCount * CARD_HEIGHT + (visibleCount - 1) * CARD_GAP + 12;
+    const height = visibleCount * CARD_HEIGHT + (visibleCount - 1) * CARD_GAP + 28;
     let workArea = { x: 0, y: 0, width: 1920, height: 1040 };
     try {
       if (screen && typeof screen.getPrimaryDisplay === 'function') {
@@ -50,8 +50,8 @@ function createDesktopNotifier({
     return {
       width: POPUP_WIDTH,
       height,
-      x: Math.max(workArea.x + 8, workArea.x + workArea.width - POPUP_WIDTH - 16),
-      y: Math.max(workArea.y + 8, workArea.y + workArea.height - height - 16)
+      x: Math.max(workArea.x + 8, workArea.x + workArea.width - POPUP_WIDTH - 6),
+      y: Math.max(workArea.y + 8, workArea.y + workArea.height - height - 6)
     };
   }
 
@@ -62,7 +62,6 @@ function createDesktopNotifier({
     if (!BrowserWindow || typeof BrowserWindow !== 'function') return null;
 
     const bounds = computePopupBounds(activeNotifications.length || 1);
-    const bgColor = currentAdvanced ? '#09080D' : currentTheme === 'light' ? '#F5F2EB' : '#161311';
     try {
       popupWin = new BrowserWindow({
         width: bounds.width,
@@ -70,8 +69,9 @@ function createDesktopNotifier({
         x: bounds.x,
         y: bounds.y,
         frame: false,
-        transparent: false,
-        backgroundColor: bgColor,
+        transparent: true,
+        backgroundColor: '#00000000',
+        thickFrame: false,
         resizable: false,
         movable: false,
         minimizable: false,
@@ -81,7 +81,7 @@ function createDesktopNotifier({
         skipTaskbar: true,
         alwaysOnTop: true,
         show: false,
-        hasShadow: true,
+        hasShadow: false,
         webPreferences: {
           nodeIntegration: true,
           contextIsolation: false,
@@ -228,6 +228,19 @@ function createDesktopNotifier({
     if (mainWin) {
       currentAdvanced = Boolean(mainWin.ratelAdvancedMode);
       currentTheme = mainWin.ratelTheme === 'light' ? 'light' : 'dark';
+    }
+
+    // Só exibe a notificação flutuante do Windows quando o usuário estiver FORA do app
+    // (minimizado, oculto na bandeja ou usando outra janela/programa)
+    const isUsingAppRightNow = Boolean(
+      mainWin &&
+      !mainWin.isDestroyed?.() &&
+      mainWin.isVisible?.() &&
+      !mainWin.isMinimized?.() &&
+      mainWin.isFocused?.()
+    );
+    if (isUsingAppRightNow && !rawPayload.force) {
+      return null;
     }
 
     const id = `dnotif_${++seq}_${Date.now()}`;

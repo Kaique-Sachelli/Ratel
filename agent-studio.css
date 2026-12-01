@@ -194,6 +194,8 @@
 .as-mode-tabs {
   display: inline-flex;
   align-items: center;
+  flex: 0 0 auto !important;
+  width: fit-content;
   gap: 6px;
   background: #14111b;
   border: 1px solid #382838;

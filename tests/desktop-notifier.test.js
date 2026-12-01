@@ -5,22 +5,26 @@ const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const { createDesktopNotifier } = require('../desktop-notifier');
 
-function createMockEnv() {
+function createMockEnv(initialMainState = {}) {
   const sentMessages = [];
   const ipcHandlers = new Map();
   const ipcListeners = new Map();
-  let mainFocused = false;
-  let mainShown = false;
-  let mainHidden = false;
+  let mainFocused = Boolean(initialMainState.focused);
+  let mainShown = initialMainState.visible !== undefined ? Boolean(initialMainState.visible) : true;
+  let mainHidden = !mainShown;
+  let mainMinimized = Boolean(initialMainState.minimized);
   let trayImage = null;
+  const popupWindows = [];
 
   const mainWin = {
     ratelAdvancedMode: true,
     ratelTheme: 'dark',
     isDestroyed: () => false,
-    isMinimized: () => false,
-    show: () => { mainShown = true; mainHidden = false; },
-    hide: () => { mainHidden = true; mainShown = false; },
+    isVisible: () => mainShown && !mainHidden,
+    isMinimized: () => mainMinimized,
+    isFocused: () => mainFocused,
+    show: () => { mainShown = true; mainHidden = false; mainMinimized = false; },
+    hide: () => { mainHidden = true; mainShown = false; mainFocused = false; },
     focus: () => { mainFocused = true; },
     webContents: {
       isDestroyed: () => false,
@@ -38,6 +42,7 @@ function createMockEnv() {
         once: (ev, fn) => { if (ev === 'did-finish-load') fn(); },
         send: (channel, data) => sentMessages.push({ target: 'popup', channel, data })
       };
+      popupWindows.push(this);
     }
     isDestroyed() { return false; }
     setAlwaysOnTop() {}
@@ -87,10 +92,16 @@ function createMockEnv() {
   return {
     notifier,
     mainWin,
+    popupWindows,
     sentMessages,
     ipcHandlers,
     ipcListeners,
-    getState: () => ({ mainFocused, mainShown, mainHidden, trayImage })
+    setMainState: ({ focused, visible, minimized } = {}) => {
+      if (typeof focused === 'boolean') mainFocused = focused;
+      if (typeof visible === 'boolean') { mainShown = visible; mainHidden = !visible; }
+      if (typeof minimized === 'boolean') mainMinimized = minimized;
+    },
+    getState: () => ({ mainFocused, mainShown, mainHidden, mainMinimized, trayImage })
   };
 }
 
@@ -163,6 +174,40 @@ test('DesktopNotifier: fechar janela minimiza para a Bandeja do Sistema (System 
 
   env.notifier.handleWindowMinimize(env.mainWin);
   assert.equal(env.notifier.getActiveNotifications().length, 2);
+
+  env.notifier.destroy();
+});
+
+test('DesktopNotifier: janela do pop-up é transparente sem borda dupla e só aparece quando usuário está fora do app', () => {
+  const env = createMockEnv({ visible: true, focused: true, minimized: false });
+
+  // Usuário focado dentro do app: não deve abrir pop-up do Windows
+  const suppressedId = env.notifier.pushNotification({
+    title: 'Tudo certo',
+    message: 'Modo padrão restaurado.',
+    type: 'success'
+  });
+  assert.equal(suppressedId, null);
+  assert.equal(env.notifier.getActiveNotifications().length, 0);
+  assert.equal(env.popupWindows.length, 0);
+
+  // Usuário saiu do app (perdeu foco): deve exibir o pop-up flutuante sem segunda borda
+  env.setMainState({ focused: false });
+  const visibleId = env.notifier.pushNotification({
+    title: 'Resposta concluída',
+    message: 'Sua análise está pronta.',
+    type: 'info'
+  });
+  assert.ok(visibleId);
+  assert.equal(env.notifier.getActiveNotifications().length, 1);
+  assert.equal(env.popupWindows.length, 1);
+
+  const popupOpts = env.popupWindows[0].opts;
+  assert.equal(popupOpts.frame, false);
+  assert.equal(popupOpts.transparent, true);
+  assert.equal(popupOpts.backgroundColor, '#00000000');
+  assert.equal(popupOpts.thickFrame, false);
+  assert.equal(popupOpts.hasShadow, false);
 
   env.notifier.destroy();
 });
