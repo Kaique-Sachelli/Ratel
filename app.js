@@ -179,6 +179,7 @@ try {
 } catch (e) {}
 if (!S || !S.chats) S = seed();
 S.advancedMode = S.advancedMode === true;
+if (document.body?.dataset?.ratel2 === 'true') S.closed = true;
 if (!S.ollamaHost) S.ollamaHost = OllamaClient.DEFAULT_HOST;
 if (!S.launchTool) S.launchTool = 'claude';
 if (typeof S.think !== 'boolean') S.think = false;
@@ -3189,6 +3190,7 @@ async function initApp() {
       if (diskState && Array.isArray(diskState.chats)) {
         S = diskState;
         S.advancedMode = S.advancedMode === true;
+        if (document.body?.dataset?.ratel2 === 'true') S.closed = true;
         if (!S.ollamaHost) S.ollamaHost = OllamaClient.DEFAULT_HOST;
         if (!S.launchTool) S.launchTool = 'claude';
         if (typeof S.think !== 'boolean') S.think = false;

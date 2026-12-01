@@ -16,9 +16,27 @@
   <link rel="stylesheet" href="natural-conversation.css">
   <link rel="stylesheet" href="design-upgrade.css">
   <link rel="stylesheet" href="ratel-2-0.css">
+  <script>
+    (function () {
+      try {
+        var saved = JSON.parse(localStorage.getItem('ratel.v1') || '{}');
+        document.documentElement.dataset.theme = saved.theme === 'light' ? 'light' : 'dark';
+        document.documentElement.dataset.mode = saved.advancedMode === true ? 'advanced' : 'standard';
+      } catch (_) {}
+    })();
+  </script>
 </head>
-<body>
-  <div class="app" id="app">
+<body data-ratel2="true">
+  <div id="r2-preloader" class="r2-preloader" aria-hidden="true">
+    <canvas class="r2-preloader-canvas" id="r2-preloader-canvas"></canvas>
+    <div class="r2-preloader-logo" id="r2-preloader-logo">
+      <svg width="64" height="64" viewBox="40 40 240 240" aria-hidden="true"><rect x="41" y="41" width="238" height="238" rx="51" fill="var(--logo-bg, #E8A317)" stroke="var(--logo-edge, #E8A317)" stroke-width="2"/><circle cx="110" cy="118" r="13" fill="var(--logo-face, #14110F)"/><circle cx="210" cy="118" r="13" fill="var(--logo-face, #14110F)"/><ellipse cx="160" cy="168" rx="62" ry="58" fill="var(--logo-face, #14110F)"/><path d="M98 162 Q98 102 160 100 Q222 102 222 162 Q192 138 160 140 Q128 138 98 162 Z" fill="var(--logo-coat, #E8E6E1)"/><g class="eyes"><circle cx="138" cy="176" r="5" fill="var(--logo-eyes, #E8A317)"/><circle cx="182" cy="176" r="5" fill="var(--logo-eyes, #E8A317)"/></g><ellipse cx="160" cy="205" rx="11" ry="7" fill="var(--logo-coat, #E8E6E1)"/></svg>
+    </div>
+    <div class="r2-preloader-title" id="r2-preloader-title">RATEL 2.0 · NEURAL ENGINE</div>
+    <div class="r2-preloader-bar" id="r2-preloader-bar"><i></i></div>
+    <div class="r2-preloader-sub" id="r2-preloader-sub">Inicializando motor local…</div>
+  </div>
+  <div class="app closed" id="app">
     <aside>
       <div class="brand"><span id="lg" data-rive-slot="mascot-brand"></span>Ratel</div>
       <div class="new-row">
@@ -159,7 +177,7 @@
         <div class="chips" id="chips">
           <button class="chip" data-act="startnatural">🗣️ Conversação Natural</button>
           <button class="chip" data-act="startbuilder">🎨 Criar App / Site</button>
-          <button class="chip" data-act="openmapsprospector">📍 Prospectar Clientes (Maps)</button>
+          <button class="chip" data-advanced-only hidden data-act="openmapsprospector">📍 Prospectar Clientes (Maps)</button>
           <button class="chip" data-act="toggleanon">🕶️ Conversa Anônima</button>
           <button class="chip" data-advanced-only hidden data-act="openextras">⚡ Conversor de Arquivos</button>
           <button class="chip" data-act="startimg">Gerar uma imagem</button>

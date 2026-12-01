@@ -357,16 +357,30 @@
     ctx.restore();
   }
 
+  const TARGET_FPS = 60;
+  const FRAME_INTERVAL = 1000 / TARGET_FPS;
+  const FRAME_TOLERANCE = 0.8;
+
   function renderFrame(now) {
     rafId = requestAnimationFrame(renderFrame);
-    if (document.hidden) return;
-    if (root.RatelNaturalConversation?.isActive?.()) return;
+    if (document.hidden) {
+      lastFrameAt = 0;
+      return;
+    }
+    if (root.RatelNaturalConversation?.isActive?.()) {
+      lastFrameAt = 0;
+      return;
+    }
 
     if (lastFrameAt > 0) {
-      const dt = Math.max(8, now - lastFrameAt);
-      fpsEstimate = Math.round(fpsEstimate * 0.9 + (1000 / dt) * 0.1);
+      const elapsed = now - lastFrameAt;
+      if (elapsed < FRAME_INTERVAL - FRAME_TOLERANCE) return;
+      const instantFps = Math.min(TARGET_FPS, 1000 / Math.max(FRAME_INTERVAL, elapsed));
+      fpsEstimate = fpsEstimate * 0.88 + instantFps * 0.12;
+      lastFrameAt = elapsed > FRAME_INTERVAL * 3 ? now : lastFrameAt + FRAME_INTERVAL;
+    } else {
+      lastFrameAt = now;
     }
-    lastFrameAt = now;
 
     if (!canvas || !ctx) return;
     const dpr = Math.min(1.5, window.devicePixelRatio || 1);
@@ -445,10 +459,11 @@
 
   return {
     SCENES,
+    TARGET_FPS,
     init,
     setScene,
     cycleScene,
     getScene: () => SCENES.find((s) => s.id === currentScene) || SCENES[0],
-    getFps: () => Math.min(165, Math.max(24, fpsEstimate))
+    getFps: () => Math.min(TARGET_FPS, Math.max(15, Math.round(fpsEstimate)))
   };
 });

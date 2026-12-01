@@ -9,8 +9,10 @@ const Scenes2 = require('../ratel-2-0-scenes');
 const FX2 = require('../ratel-2-0-fx');
 const Widgets3D = require('../ratel-2-0-widgets3d');
 
-test('RatelScenes2 disponibiliza os 5 cenários 3D/Shader ao vivo e alternância cíclica', () => {
+test('RatelScenes2 disponibiliza os 5 cenários 3D/Shader ao vivo, limite em 60 FPS e alternância cíclica', () => {
   assert.equal(Scenes2.SCENES.length, 5);
+  assert.equal(Scenes2.TARGET_FPS, 60);
+  assert.ok(Scenes2.getFps() <= 60);
   const ids = Scenes2.SCENES.map((s) => s.id);
   assert.deepEqual(ids, ['neural', 'eclipse', 'prism', 'wireframe', 'orbs']);
 
@@ -46,6 +48,8 @@ test('Ratel 2.0 está integrado no index.html, ratel-2-0.css e orbital-orb.js pr
   assert.ok(html.includes('src="ratel-2-0-scenes.js"'));
   assert.ok(html.includes('src="ratel-2-0-fx.js"'));
   assert.ok(html.includes('src="ratel-2-0-widgets3d.js"'));
+  assert.ok(html.includes('data-ratel2="true"'), 'Ratel 2.0 ativo desde o primeiro frame');
+  assert.ok(html.includes('id="r2-preloader"'), 'Preloader presente desde o primeiro frame sem flash antigo');
   assert.ok(html.includes('id="hl"') && html.includes('id="lg"'), 'Logo oficial do Ratel preservada');
 
   assert.ok(css.includes('.app > aside:not(#builder-panel)'), 'Gaveta flutuante não pode capturar o #builder-panel');

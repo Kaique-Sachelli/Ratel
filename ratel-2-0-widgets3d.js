@@ -138,9 +138,14 @@
       return v[4];
     }
 
+    let lastFactoryAt = 0;
+    const FRAME_STEP = 1000 / 60;
+
     function tick(now) {
       requestAnimationFrame(tick);
       if (document.hidden || canvas.offsetParent === null) return;
+      if (lastFactoryAt && now - lastFactoryAt < FRAME_STEP - 0.8) return;
+      lastFactoryAt = now;
 
       const dpr = Math.min(1.5, window.devicePixelRatio || 1);
       const w = canvas.clientWidth || 640;
@@ -255,9 +260,14 @@
       return { x: Math.cos(theta) * radius, y, z: Math.sin(theta) * radius, pin: i % 19 === 0 };
     });
 
+    let lastGlobeAt = 0;
+    const GLOBE_STEP = 1000 / 60;
+
     function tickGlobe(now) {
       requestAnimationFrame(tickGlobe);
       if (document.hidden || canvas.offsetParent === null) return;
+      if (lastGlobeAt && now - lastGlobeAt < GLOBE_STEP - 0.8) return;
+      lastGlobeAt = now;
 
       const dpr = Math.min(1.5, window.devicePixelRatio || 1);
       const w = 170;

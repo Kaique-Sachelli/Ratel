@@ -254,9 +254,14 @@
       }
     }
 
+    let lastOrbAt = 0;
+    const ORB_STEP = 1000 / 60;
+
     function drawFrame(now) {
       if (!running) return;
       rafId = requestAnimationFrame(drawFrame);
+      if (lastOrbAt && now - lastOrbAt < ORB_STEP - 0.8) return;
+      lastOrbAt = now;
 
       resize();
       mouseX += (targetMouseX - mouseX) * 0.08;

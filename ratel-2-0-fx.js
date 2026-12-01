@@ -42,82 +42,149 @@
    */
   function runStardustPreloader() {
     if (typeof document === 'undefined') return;
-    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    let pre = document.getElementById('r2-preloader');
 
-    const pre = document.createElement('div');
-    pre.id = 'r2-preloader';
-    pre.className = 'r2-preloader';
-
-    const pCanvas = document.createElement('canvas');
-    pCanvas.className = 'r2-preloader-canvas';
-
-    const logoBox = document.createElement('div');
-    logoBox.className = 'r2-preloader-logo';
-    const existingLogo = document.getElementById('hl') || document.getElementById('lg');
-    if (existingLogo && existingLogo.innerHTML.trim()) {
-      logoBox.innerHTML = existingLogo.innerHTML;
-    } else {
-      logoBox.textContent = '🦡';
-      logoBox.style.fontSize = '38px';
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      if (pre) pre.remove();
+      return;
     }
 
-    const titleEl = document.createElement('div');
-    titleEl.className = 'r2-preloader-title';
+    let pCanvas = pre?.querySelector('.r2-preloader-canvas');
+    let logoBox = pre?.querySelector('.r2-preloader-logo');
+    let titleEl = pre?.querySelector('.r2-preloader-title');
+    let bar = pre?.querySelector('.r2-preloader-bar');
+    let subEl = pre?.querySelector('.r2-preloader-sub');
+
+    if (!pre) {
+      pre = document.createElement('div');
+      pre.id = 'r2-preloader';
+      pre.className = 'r2-preloader';
+
+      pCanvas = document.createElement('canvas');
+      pCanvas.className = 'r2-preloader-canvas';
+
+      logoBox = document.createElement('div');
+      logoBox.className = 'r2-preloader-logo';
+      const existingLogo = document.getElementById('hl') || document.getElementById('lg');
+      if (existingLogo && existingLogo.innerHTML.trim()) {
+        logoBox.innerHTML = existingLogo.innerHTML;
+      } else {
+        logoBox.textContent = '🦡';
+        logoBox.style.fontSize = '38px';
+      }
+
+      titleEl = document.createElement('div');
+      titleEl.className = 'r2-preloader-title';
+
+      bar = document.createElement('div');
+      bar.className = 'r2-preloader-bar';
+      bar.innerHTML = '<i></i>';
+
+      subEl = document.createElement('div');
+      subEl.className = 'r2-preloader-sub';
+      subEl.textContent = 'Inicializando motor local…';
+
+      pre.append(pCanvas, logoBox, titleEl, bar, subEl);
+      document.body.appendChild(pre);
+    }
+
+    const barFill = bar?.querySelector('i');
     const finalLabel = 'RATEL 2.0 · NEURAL ENGINE';
     const glyphs = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789◈⚡';
-    titleEl.textContent = finalLabel;
+    const phases = [
+      'Inicializando motor local…',
+      'Carregando palco 3D e shaders…',
+      'Sincronizando ferramentas do Ratel…',
+      'Pronto'
+    ];
+    if (titleEl) titleEl.textContent = finalLabel;
 
-    const bar = document.createElement('div');
-    bar.className = 'r2-preloader-bar';
-    bar.innerHTML = '<i></i>';
-
-    pre.append(pCanvas, logoBox, titleEl, bar);
-    document.body.appendChild(pre);
-
-    // Poeira estelar convergindo para a logo
-    const ctx = pCanvas.getContext('2d');
-    const w = (pCanvas.width = window.innerWidth);
-    const h = (pCanvas.height = window.innerHeight);
-    const stars = Array.from({ length: 90 }, () => {
+    // Poeira estelar convergindo suavemente para a logo (duração perceptível ~2.4s)
+    const DURATION_MS = 2350;
+    const ctx = pCanvas?.getContext('2d');
+    const w = (pCanvas.width = window.innerWidth || 1280);
+    const h = (pCanvas.height = window.innerHeight || 720);
+    const stars = Array.from({ length: 130 }, () => {
       const a = Math.random() * Math.PI * 2;
-      const dist = 120 + Math.random() * Math.max(w, h) * 0.55;
-      return { x: w / 2 + Math.cos(a) * dist, y: h / 2 + Math.sin(a) * dist, s: 1 + Math.random() * 2.2 };
+      const dist = 140 + Math.random() * Math.max(w, h) * 0.6;
+      return {
+        x: w / 2 + Math.cos(a) * dist,
+        y: h / 2 + Math.sin(a) * dist,
+        s: 1 + Math.random() * 2.4,
+        speed: 0.018 + Math.random() * 0.022
+      };
     });
 
     let alive = true;
-    const start = performance.now();
+    let start = 0;
+
     const tick = (now) => {
       if (!alive || !ctx) return;
-      const prog = Math.min(1, (now - start) / 1050);
+      if (!start) start = now;
+      const prog = Math.min(1, (now - start) / DURATION_MS);
+      const eased = 1 - Math.pow(1 - prog, 2.4);
+
       ctx.clearRect(0, 0, w, h);
       const col = getAccentColor();
+
+      // Halo suave pulsando atrás da logo
+      const pulseR = 64 + Math.sin(prog * Math.PI) * 78;
+      const grad = ctx.createRadialGradient(w / 2, h / 2 - 26, 8, w / 2, h / 2 - 26, pulseR);
+      grad.addColorStop(0, col);
+      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.save();
+      ctx.globalAlpha = 0.22 * Math.sin(Math.min(1, prog * 1.15) * Math.PI);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(w / 2, h / 2 - 26, pulseR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
       for (const st of stars) {
-        st.x += (w / 2 - st.x) * 0.055;
-        st.y += (h / 2 - st.y) * 0.055;
+        st.x += (w / 2 - st.x) * st.speed;
+        st.y += (h / 2 - 26 - st.y) * st.speed;
         ctx.fillStyle = col;
-        ctx.globalAlpha = (1 - prog * 0.5) * 0.72;
+        ctx.globalAlpha = (1 - prog * 0.45) * 0.78;
         ctx.beginPath();
         ctx.arc(st.x, st.y, st.s, 0, Math.PI * 2);
         ctx.fill();
       }
-      // Text scramble suave
-      const revealed = Math.floor(prog * finalLabel.length);
-      let scrambled = '';
-      for (let i = 0; i < finalLabel.length; i++) {
-        if (i <= revealed || finalLabel[i] === ' ') scrambled += finalLabel[i];
-        else scrambled += glyphs[(i + Math.floor(now / 40)) % glyphs.length];
+      ctx.globalAlpha = 1;
+
+      // Text scramble suave nos primeiros 72% e mantém legível no final
+      if (titleEl) {
+        const scrambleProg = Math.min(1, prog / 0.72);
+        const revealed = Math.floor(scrambleProg * finalLabel.length);
+        let scrambled = '';
+        for (let i = 0; i < finalLabel.length; i++) {
+          if (i < revealed || finalLabel[i] === ' ') scrambled += finalLabel[i];
+          else scrambled += glyphs[(i + Math.floor(now / 55)) % glyphs.length];
+        }
+        titleEl.textContent = scrambled;
       }
-      titleEl.textContent = scrambled;
 
-      if (prog < 1) requestAnimationFrame(tick);
+      if (barFill) {
+        barFill.style.transform = `translateX(${(-100 + eased * 100).toFixed(2)}%)`;
+      }
+
+      if (subEl) {
+        const phaseIdx = Math.min(phases.length - 1, Math.floor(prog * phases.length));
+        subEl.textContent = phases[phaseIdx];
+      }
+
+      if (prog < 1) {
+        requestAnimationFrame(tick);
+      } else {
+        alive = false;
+        setTimeout(() => {
+          pre.classList.add('leaving');
+          setTimeout(() => pre.remove(), 680);
+        }, 180);
+      }
     };
-    requestAnimationFrame(tick);
 
-    setTimeout(() => {
-      alive = false;
-      pre.classList.add('leaving');
-      setTimeout(() => pre.remove(), 520);
-    }, 1100);
+    // Inicia somente após o primeiro frame pintado para o usuário ver 100% da animação
+    requestAnimationFrame(() => requestAnimationFrame(tick));
   }
 
   /**
@@ -162,13 +229,13 @@
         <button type="button" class="r2-dock-item" data-r2-dock="builder" aria-label="App Builder">
           <span>🎨</span><span class="r2-dock-tip">App Builder Live</span>
         </button>
-        <button type="button" class="r2-dock-item" data-r2-dock="studio" aria-label="Central do Agente 3D">
+        <button type="button" class="r2-dock-item" data-r2-dock="studio" data-advanced-only aria-label="Central do Agente 3D">
           <span>◈</span><span class="r2-dock-tip">Central do Agente 3D</span>
         </button>
-        <button type="button" class="r2-dock-item" data-r2-dock="maps" aria-label="Prospector Google Maps">
+        <button type="button" class="r2-dock-item" data-r2-dock="maps" data-advanced-only aria-label="Prospector Google Maps">
           <span>📍</span><span class="r2-dock-tip">Prospector Maps</span>
         </button>
-        <button type="button" class="r2-dock-item" data-r2-dock="extras" aria-label="Funções Extras">
+        <button type="button" class="r2-dock-item" data-r2-dock="extras" data-advanced-only aria-label="Funções Extras">
           <span>⚡</span><span class="r2-dock-tip">Funções Extras & Vídeo</span>
         </button>
         <span class="r2-dock-sep" aria-hidden="true"></span>
@@ -187,10 +254,25 @@
 
     const dock = document.getElementById('r2-dock');
     const items = Array.from(dock.querySelectorAll('.r2-dock-item'));
+    const syncDockModeVisibility = () => {
+      const isAdv = document.documentElement.dataset.mode === 'advanced';
+      dock.querySelectorAll('[data-advanced-only]').forEach((el) => {
+        el.hidden = !isAdv;
+        if (!isAdv) el.style.transform = '';
+      });
+    };
+    syncDockModeVisibility();
+    if (typeof MutationObserver === 'function') {
+      new MutationObserver(syncDockModeVisibility).observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['data-mode']
+      });
+    }
 
     // Ampliação magnética Gaussiana estilo macOS
     dock.addEventListener('pointermove', (e) => {
       for (const item of items) {
+        if (item.hidden || item.offsetParent === null) continue;
         const rect = item.getBoundingClientRect();
         const centerX = rect.left + rect.width / 2;
         const dist = Math.abs(e.clientX - centerX);
@@ -380,10 +462,14 @@
 
     const ctx = c.getContext('2d');
     let phase = 0;
+    let lastBoltAt = 0;
+    const FRAME_STEP = 1000 / 60;
 
-    function drawBoltRect() {
+    function drawBoltRect(now) {
       requestAnimationFrame(drawBoltRect);
       if (document.hidden) return;
+      if (lastBoltAt && now - lastBoltAt < FRAME_STEP - 0.8) return;
+      lastBoltAt = now;
       const isBusy =
         hostEl.dataset.busy === 'true' ||
         hostEl.dataset.running === 'true' ||
@@ -458,12 +544,16 @@
     const ctx = c.getContext('2d');
     const offset = Math.random() * 20;
     let hovered = false;
+    let lastBtnAt = 0;
+    const BTN_STEP = 1000 / 60;
     btn.addEventListener('pointerenter', () => { hovered = true; });
     btn.addEventListener('pointerleave', () => { hovered = false; });
 
     function drawBtn(now) {
       requestAnimationFrame(drawBtn);
       if (document.hidden || btn.offsetParent === null) return;
+      if (lastBtnAt && now - lastBtnAt < BTN_STEP - 0.8) return;
+      lastBtnAt = now;
       const w = (c.width = Math.max(80, Math.round(btn.offsetWidth * 0.5)));
       const h = (c.height = Math.max(28, Math.round(btn.offsetHeight * 0.5)));
       const t = now * (hovered ? 0.0028 : 0.0011) + offset;
@@ -514,10 +604,14 @@
     const sparks = [];
     const symbols = ['·', '+', '◈', '×', '0', '1', '◇'];
     let lastSpawn = 0;
+    let lastCharAt = 0;
+    const CHAR_STEP = 1000 / 60;
 
-    function tickChars() {
+    function tickChars(now) {
       requestAnimationFrame(tickChars);
       if (document.hidden || !sparks.length) return;
+      if (lastCharAt && now - lastCharAt < CHAR_STEP - 0.8) return;
+      lastCharAt = now;
       if (charCanvas.width !== window.innerWidth || charCanvas.height !== window.innerHeight) {
         charCanvas.width = window.innerWidth;
         charCanvas.height = window.innerHeight;
@@ -715,11 +809,11 @@
       attachFluidButtonShader(btn);
     });
 
-    // Conecta cortina cinematográfica ao alternador Modo Padrão ↔ Modo Dark
+    // Conecta cortina cinematográfica apenas quando não houver RatelModeTransition (Tambores) ativo
     const origToggleDark = root.RatelToggleDark;
     if (typeof origToggleDark === 'function' && !origToggleDark._r2Wrapped) {
       const wrapped = function (...args) {
-        triggerModeCurtain();
+        if (!root.RatelModeTransition) triggerModeCurtain();
         return origToggleDark.apply(this, args);
       };
       wrapped._r2Wrapped = true;

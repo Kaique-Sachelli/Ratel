@@ -25,7 +25,7 @@
 .mode-corruption-edge path{fill:none;stroke:#ff1a40;stroke-width:5;stroke-linejoin:round}
 .mode-corruption-announcer{position:fixed;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;pointer-events:none}
 
-/* Overlay da Explosão de Haki do Conquistador (100% acelerado por GPU, sem blur filters pesados) */
+/* Overlay dos Tambores da Libertação (Canvas 60 FPS acelerado por GPU, live acima do View Transition) */
 .haki-explosion-overlay{
   position:fixed;
   inset:0;
@@ -34,8 +34,26 @@
   pointer-events:none;
   z-index:2147483640;
   overflow:hidden;
-  will-change:transform;
-  animation:haki-overlay-shake 10s linear both;
+  will-change:transform,opacity;
+  view-transition-name:ratel-drum-overlay;
+}
+
+:root[data-mode-corrupting]::view-transition-group(ratel-drum-overlay){
+  z-index:999;
+  animation:none;
+}
+:root[data-mode-corrupting]::view-transition-old(ratel-drum-overlay){
+  display:none;
+}
+:root[data-mode-corrupting]::view-transition-new(ratel-drum-overlay){
+  animation:none;
+  opacity:1;
+}
+
+.drum-canvas{
+  width:100%;
+  height:100%;
+  display:block;
 }
 
 .haki-svg{
