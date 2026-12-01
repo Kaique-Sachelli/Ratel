@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="productivity.css">
   <link rel="stylesheet" href="app-builder.css">
   <link rel="stylesheet" href="extra-tools.css">
+  <link rel="stylesheet" href="natural-conversation.css">
 </head>
 <body>
   <div class="app" id="app">
@@ -91,6 +92,10 @@
                 </button>
               </div>
               <div class="rt">
+                <button class="think-btn" id="nc-open-btn" data-act="startnatural" type="button" title="Conversação Natural ao vivo (Ctrl+Shift+V) — converse por voz como com um humano, com respostas curtas e rápidas">
+                  <span aria-hidden="true">🗣️</span>
+                  <span>Conversar</span>
+                </button>
                 <button class="think-btn" id="voice-btn" data-act="togglevoice" type="button" title="Ler respostas da IA em voz alta automaticamente">
                   <span class="d l" id="voice-dot"></span>
                   <span id="voice-lbl">Voz</span>
@@ -150,6 +155,7 @@
           </div>
         </div>
         <div class="chips" id="chips">
+          <button class="chip" data-act="startnatural">🗣️ Conversação Natural</button>
           <button class="chip" data-act="startbuilder">🎨 Criar App / Site</button>
           <button class="chip" data-act="openmapsprospector">📍 Prospectar Clientes (Maps)</button>
           <button class="chip" data-act="toggleanon">🕶️ Conversa Anônima</button>
@@ -912,6 +918,61 @@
         <small class="mu memory-path" id="memory-path"></small>
       </section>
     </div>
+    <!-- Overlay: Conversação Natural (Voz ao vivo estilo humano) -->
+    <section class="nc-overlay" id="nc-overlay" hidden data-state="idle" role="dialog" aria-modal="true" aria-label="Conversação Natural com o Ratel">
+      <header class="nc-top">
+        <div class="nc-brand">
+          <span class="nc-badge">🗣️ Conversação Natural</span>
+          <span class="nc-model-pill" id="nc-model-pill">qwen3.5:4b · Resposta resumida</span>
+        </div>
+        <div class="nc-top-actions">
+          <select id="nc-voice-select" class="nc-select" aria-label="Voz humana do Ratel" title="Escolha a voz neural humana">
+            <option value="pt-BR-FranciscaNeural" selected>👩 Francisca (Humana · Natural)</option>
+            <option value="pt-BR-AntonioNeural">👨 Antonio (Humana · Masculina)</option>
+            <option value="pt-BR-ThalitaMultilingualNeural">👩 Thalita (Humana · Expressiva)</option>
+          </select>
+          <select id="nc-profile-select" class="nc-select" aria-label="Tamanho da resposta falada" title="Escolha o ritmo das respostas">
+            <option value="curta" selected>⚡ Ultra-curta (1–2 frases)</option>
+            <option value="conversacional">💬 Natural (2–3 frases)</option>
+          </select>
+          <button type="button" class="nc-ctrl-btn danger" id="nc-close-btn" title="Encerrar Conversação Natural (Esc)">✕ Encerrar</button>
+        </div>
+      </header>
+
+      <div class="nc-center">
+        <div class="nc-orb-wrap">
+          <div class="nc-ring nc-ring-1" aria-hidden="true"></div>
+          <div class="nc-ring nc-ring-2" aria-hidden="true"></div>
+          <button type="button" class="nc-orb-btn" id="nc-orb-btn" aria-label="Falar com o Ratel">
+            <span class="nc-orb-icon" aria-hidden="true">🎙️</span>
+            <span class="nc-orb-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          </button>
+        </div>
+
+        <div class="nc-status-label" id="nc-status-label" role="status" aria-live="polite">Pronto para conversar</div>
+
+        <div class="nc-captions">
+          <p class="nc-caption-user" id="nc-caption-user">Fale como se estivesse conversando com um amigo.</p>
+          <p class="nc-caption-bot" id="nc-caption-bot">Respostas curtas, diretas e em voz natural.</p>
+        </div>
+
+        <div class="nc-mini-log" id="nc-mini-log" aria-label="Últimas falas"></div>
+      </div>
+
+      <footer class="nc-bottom">
+        <div class="nc-controls">
+          <button type="button" class="nc-ctrl-btn primary" id="nc-talk-btn">🎙️ Falar agora</button>
+          <button type="button" class="nc-ctrl-btn on" id="nc-handsfree-btn" title="Volta a ouvir automaticamente depois que o Ratel responde">🔄 Contínuo: ON</button>
+          <button type="button" class="nc-ctrl-btn" id="nc-mute-btn" title="Silenciar ou ativar a voz do Ratel">🔊 Voz ligada</button>
+        </div>
+        <form class="nc-text-form" id="nc-text-form">
+          <input type="text" id="nc-text-input" placeholder="Ou digite algo rápido aqui e aperte Enter…" autocomplete="off">
+          <button type="submit" class="nc-ctrl-btn">Enviar</button>
+        </form>
+        <p class="nc-hint">Dica: aperte <strong>Espaço</strong> para interromper e falar · diga <strong>“tchau Ratel”</strong> ou aperte <strong>Esc</strong> para encerrar.</p>
+      </footer>
+    </section>
+
     <div class="toast-stack" id="toast" role="region" aria-label="Avisos do sistema" aria-live="polite"></div>
   </div>
 
@@ -923,6 +984,7 @@
   <script src="vendor/gsap.min.js"></script>
   <script src="ui-motion.js"></script>
   <script src="voice.js"></script>
+  <script src="natural-conversation.js"></script>
   <script src="app.js"></script>
   <script src="memory-ui.js"></script>
   <script src="agent-studio-ui.js"></script>

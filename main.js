@@ -749,7 +749,7 @@ async function postChatRequest(candidates, bodyObj, signal) {
 }
 
 ipcMain.on('ollama:chat-stream', async (event, payload) => {
-  const { requestId, host: customHost, model, messages, think, temperature } = payload || {};
+  const { requestId, host: customHost, model, messages, think, temperature, numPredict } = payload || {};
   const { candidates } = resolveCandidateHosts(customHost);
   const ctrl = new AbortController();
   activeStreams.set(requestId, ctrl);
@@ -764,6 +764,7 @@ ipcMain.on('ollama:chat-stream', async (event, payload) => {
         messages,
         think: wantThink,
         temperature: typeof temperature === 'number' ? temperature : undefined,
+        numPredict: typeof numPredict === 'number' && numPredict > 0 ? numPredict : undefined,
         signal: ctrl.signal,
         onChunk: ({ content, thinking }) => {
           if ((content || thinking) && !event.sender.isDestroyed()) {
@@ -803,7 +804,10 @@ ipcMain.on('ollama:chat-stream', async (event, payload) => {
   }
 
   let res = null;
-  const optionsObj = typeof temperature === 'number' ? { temperature } : undefined;
+  const optionsObj = {};
+  if (typeof temperature === 'number') optionsObj.temperature = temperature;
+  if (typeof numPredict === 'number' && numPredict > 0) optionsObj.num_predict = Math.floor(numPredict);
+  const hasOptions = Object.keys(optionsObj).length > 0;
 
   try {
     const reqBody = {
@@ -811,7 +815,7 @@ ipcMain.on('ollama:chat-stream', async (event, payload) => {
       messages,
       stream: true,
       think: wantThink,
-      ...(optionsObj ? { options: optionsObj } : {}),
+      ...(hasOptions ? { options: optionsObj } : {}),
       keep_alive: '30m'
     };
 
@@ -825,7 +829,7 @@ ipcMain.on('ollama:chat-stream', async (event, payload) => {
           model,
           messages,
           stream: true,
-          ...(optionsObj ? { options: optionsObj } : {}),
+          ...(hasOptions ? { options: optionsObj } : {}),
           keep_alive: '30m'
         },
         ctrl.signal
@@ -847,7 +851,7 @@ ipcMain.on('ollama:chat-stream', async (event, payload) => {
           model,
           messages: textOnlyMessages,
           stream: true,
-          ...(optionsObj ? { options: optionsObj } : {}),
+          ...(hasOptions ? { options: optionsObj } : {}),
           keep_alive: '30m'
         },
         ctrl.signal
@@ -2533,25 +2537,36 @@ try:
     sample_rate = 16000
     chunk_samples = 1600  # 100ms por bloco
     with sr.Microphone(sample_rate=sample_rate) as source:
+        # 1. Descarta os primeiros 4 blocos (400ms) de inicialização/warmup do driver Realtek/Windows
+        for _ in range(4):
+            if stop_flag:
+                break
+            source.stream.read(chunk_samples)
+
+        # 2. Mede o piso real de ruído ambiente após o warmup (400ms)
         ambient_vals = []
-        for _ in range(3):
+        for _ in range(4):
             if stop_flag:
                 break
             buf = source.stream.read(chunk_samples)
             cnt = len(buf) // 2
             shorts = struct.unpack('<' + ('h' * cnt), buf)
             ambient_vals.append(math.sqrt(sum(s * s for s in shorts) / max(1, cnt)))
-        ambient_rms = (sum(ambient_vals) / len(ambient_vals)) if ambient_vals else 30.0
-        threshold = max(35.0, min(220.0, ambient_rms * 2.6 + 18.0))
+
+        ambient_vals.sort()
+        ambient_rms = ambient_vals[len(ambient_vals) // 2] if ambient_vals else 60.0
+        ambient_max = max(ambient_vals) if ambient_vals else ambient_rms
+        base_noise = max(ambient_rms, ambient_max * 0.92)
 
         pre_roll = []
         speech_frames = []
         all_frames = []
         speaking = False
         silence_chunks = 0
-        max_wait_chunks = 85     # ~8.5s esperando começar a falar
-        max_total_chunks = 250   # ~25s limite máximo de fala
-        end_silence_limit = 13   # ~1.3s de silêncio após falar encerra automaticamente
+        speech_chunks = 0
+        max_wait_chunks = ${options && options.fastSilence ? 95 : 85}     # ~9.5s esperando começar a falar
+        max_total_chunks = ${options && options.fastSilence ? 140 : 250}  # máx. 14s no modo natural
+        end_silence_limit = ${options && options.fastSilence ? 8 : 12}    # ~0.8s de silêncio após falar encerra
 
         for idx in range(max_total_chunks):
             if stop_flag:
@@ -2562,26 +2577,34 @@ try:
             shorts = struct.unpack('<' + ('h' * cnt), buf)
             rms = math.sqrt(sum(s * s for s in shorts) / max(1, cnt))
 
+            start_threshold = max(130.0, base_noise * 2.15 + 55.0)
+            end_threshold = max(105.0, base_noise * 1.48 + 30.0)
+
             if not speaking:
                 pre_roll.append(buf)
-                if len(pre_roll) > 5:
+                if len(pre_roll) > 6:
                     pre_roll.pop(0)
-                if rms >= threshold:
+                if rms >= start_threshold:
                     speaking = True
                     speech_frames.extend(pre_roll)
+                    speech_chunks = 1
                     silence_chunks = 0
-                elif idx >= max_wait_chunks:
-                    break
+                else:
+                    # Adapta lentamente o piso de ruído enquanto está em silêncio
+                    base_noise = base_noise * 0.88 + rms * 0.12
+                    if idx >= max_wait_chunks:
+                        break
             else:
                 speech_frames.append(buf)
-                if rms < threshold * 0.82:
+                if rms < end_threshold:
                     silence_chunks += 1
                     if silence_chunks >= end_silence_limit:
                         break
                 else:
+                    speech_chunks += 1
                     silence_chunks = 0
 
-        chosen_frames = speech_frames if len(speech_frames) >= 4 else (all_frames if stop_flag and len(all_frames) >= 4 else [])
+        chosen_frames = speech_frames if (len(speech_frames) >= 5 and speech_chunks >= 2) else (all_frames if stop_flag and len(all_frames) >= 5 else [])
         if not chosen_frames:
             print(json.dumps({"ok": True, "text": "", "status": "NoSpeech"}, ensure_ascii=False), flush=True)
             sys.exit(0)
@@ -2682,6 +2705,148 @@ try {
 ipcMain.handle('voice:speak-stop', async () => {
   const stopped = stopActiveVoiceSpeak();
   return { ok: true, stopped };
+});
+
+// Worker persistente de Voz Neural Humana (Microsoft Edge Neural TTS — Francisca / Antonio / Thalita)
+let neuralTtsProc = null;
+let neuralTtsBuffer = '';
+let neuralTtsSeq = 0;
+const neuralTtsPending = new Map();
+
+const NEURAL_TTS_WORKER_SCRIPT = `
+import sys, json, asyncio, base64
+import edge_tts
+
+sys.stdout.reconfigure(encoding='utf-8')
+sys.stdin.reconfigure(encoding='utf-8')
+
+async def synthesize_one(text, voice, rate):
+    comm = edge_tts.Communicate(text, voice=voice, rate=rate)
+    data = bytearray()
+    async for chunk in comm.stream():
+        if chunk.get("type") == "audio" and chunk.get("data"):
+            data.extend(chunk["data"])
+    return bytes(data)
+
+async def main_loop():
+    loop = asyncio.get_running_loop()
+    for raw_line in sys.stdin:
+        line = raw_line.strip()
+        if not line:
+            continue
+        req_id = ""
+        try:
+            req = json.loads(line)
+            req_id = str(req.get("id", ""))
+            text = str(req.get("text", "")).strip()
+            voice = str(req.get("voice", "pt-BR-FranciscaNeural")).strip() or "pt-BR-FranciscaNeural"
+            rate = str(req.get("rate", "+6%")).strip() or "+6%"
+            if not text:
+                print(json.dumps({"id": req_id, "ok": False, "error": "empty"}), flush=True)
+                continue
+            audio_bytes = await synthesize_one(text, voice, rate)
+            if not audio_bytes:
+                print(json.dumps({"id": req_id, "ok": False, "error": "no_audio"}), flush=True)
+                continue
+            b64 = base64.b64encode(audio_bytes).decode("ascii")
+            print(json.dumps({"id": req_id, "ok": True, "audioBase64": b64}), flush=True)
+        except Exception as e:
+            print(json.dumps({"id": req_id, "ok": False, "error": str(e)}), flush=True)
+
+asyncio.run(main_loop())
+`;
+
+function ensureNeuralTtsWorker() {
+  if (neuralTtsProc && !neuralTtsProc.killed && neuralTtsProc.exitCode === null) {
+    return neuralTtsProc;
+  }
+  const pyExe = resolveVoicePythonExe();
+  neuralTtsBuffer = '';
+  const child = spawn(pyExe, ['-u', '-c', NEURAL_TTS_WORKER_SCRIPT], {
+    windowsHide: true,
+    stdio: ['pipe', 'pipe', 'pipe'],
+    env: { ...process.env, PYTHONIOENCODING: 'utf-8' }
+  });
+  neuralTtsProc = child;
+
+  child.stdout.on('data', (chunk) => {
+    neuralTtsBuffer += chunk.toString('utf8');
+    const lines = neuralTtsBuffer.split(/\r?\n/);
+    neuralTtsBuffer = lines.pop() || '';
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      try {
+        const parsed = JSON.parse(trimmed);
+        const resolver = neuralTtsPending.get(parsed.id);
+        if (resolver) {
+          neuralTtsPending.delete(parsed.id);
+          resolver(parsed);
+        }
+      } catch (_) {}
+    }
+  });
+
+  const failAll = (reason) => {
+    if (neuralTtsProc === child) neuralTtsProc = null;
+    for (const [id, resolver] of neuralTtsPending.entries()) {
+      neuralTtsPending.delete(id);
+      resolver({ ok: false, error: reason });
+    }
+  };
+
+  child.on('error', (err) => failAll(err.message || 'spawn_error'));
+  child.on('close', () => failAll('worker_closed'));
+  return child;
+}
+
+ipcMain.handle('voice:synthesize-neural', async (_event, payload = {}) => {
+  const text = String(payload.text || '').trim().slice(0, 1200);
+  if (!text) return { ok: false, error: 'empty' };
+  const allowedVoices = new Set([
+    'pt-BR-FranciscaNeural',
+    'pt-BR-AntonioNeural',
+    'pt-BR-ThalitaMultilingualNeural'
+  ]);
+  const voice = allowedVoices.has(payload.voice) ? payload.voice : 'pt-BR-FranciscaNeural';
+  const rate = typeof payload.rate === 'string' && /^[+-]\d{1,2}%$/.test(payload.rate) ? payload.rate : '+6%';
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const reqId = `ntts_${Date.now()}_${++neuralTtsSeq}`;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      neuralTtsPending.delete(reqId);
+      resolve({ ok: false, error: 'timeout' });
+    }, 9000);
+
+    neuralTtsPending.set(reqId, (res) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(res);
+    });
+
+    try {
+      const worker = ensureNeuralTtsWorker();
+      worker.stdin.write(JSON.stringify({ id: reqId, text, voice, rate }) + '\n');
+    } catch (err) {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        neuralTtsPending.delete(reqId);
+        resolve({ ok: false, error: err.message || 'write_error' });
+      }
+    }
+  });
+});
+
+app.on('before-quit', () => {
+  if (neuralTtsProc && neuralTtsProc.pid) {
+    killProcessTree(neuralTtsProc.pid);
+    neuralTtsProc = null;
+  }
 });
 
 let mainWindow = null;

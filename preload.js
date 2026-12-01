@@ -104,6 +104,7 @@ contextBridge.exposeInMainWorld('ratelDesktop', {
   voiceListenStop: () => ipcRenderer.invoke('voice:listen-stop'),
   voiceSpeak: (payload) => ipcRenderer.invoke('voice:speak', payload),
   voiceSpeakStop: () => ipcRenderer.invoke('voice:speak-stop'),
+  voiceSynthesizeNeural: (payload) => ipcRenderer.invoke('voice:synthesize-neural', payload),
 
   checkProviders: () => ipcRenderer.invoke('providers:check'),
   providerAction: (payload) => ipcRenderer.invoke('providers:action', payload),

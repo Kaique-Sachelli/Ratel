@@ -516,7 +516,7 @@ class LlamaEngine {
   /**
    * Executa chat em streaming diretamente no llama-server.exe
    */
-  async streamChat({ model, messages, think = false, temperature, signal, onChunk, onDone }) {
+  async streamChat({ model, messages, think = false, temperature, numPredict, signal, onChunk, onDone }) {
     const hasImages = Array.isArray(messages) && messages.some((m) => Array.isArray(m.images) && m.images.length);
     await this.ensureRunning(model, { withVision: hasImages });
     this.touchIdleTimer();
@@ -527,7 +527,7 @@ class LlamaEngine {
       messages: openAiMessages,
       stream: true,
       stream_options: { include_usage: true },
-      max_tokens: -1,
+      max_tokens: typeof numPredict === 'number' && numPredict > 0 ? Math.floor(numPredict) : -1,
       chat_template_kwargs: {
         enable_thinking: Boolean(think)
       }

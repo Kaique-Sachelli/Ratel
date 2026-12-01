@@ -2249,6 +2249,73 @@ const A = {
     }
     window.RatelAgentStudio?.openMode?.('maps');
   },
+  startnatural: () => {
+    if (busy) {
+      toast('Aguarde ou cancele a resposta atual antes de abrir a Conversação Natural.');
+      return;
+    }
+    if (!window.RatelNaturalConversation) {
+      toast('Módulo de Conversação Natural não carregado.');
+      return;
+    }
+    if (window.RatelNaturalConversation.isActive()) {
+      window.RatelNaturalConversation.close();
+      return;
+    }
+
+    const pickLocalModel = () => {
+      const activeMod = model();
+      if (!ProviderManager.isAgentModel(activeMod)) return activeMod;
+      const regular = MODELS.find((m) => !ProviderManager.isAgentModel(m[0]) && m[1] !== 'nuvem');
+      return (regular && regular[0]) || S.lastStandardModel || 'qwen3.5:4b';
+    };
+
+    window.RatelNaturalConversation.open({
+      getContext: () => {
+        const c = cur();
+        const projObj = c && c.project ? S.projects.find((p) => p.id === c.project) : null;
+        return {
+          model: pickLocalModel(),
+          messages: c && Array.isArray(c.msgs) ? c.msgs : [],
+          systemPrompt: projObj && projObj.prompt ? projObj.prompt : ''
+        };
+      },
+      onTurnComplete: (userText, botReply) => {
+        let c = cur();
+        if (!c) {
+          if (anonMode) {
+            anonChat = {
+              id: 'anon_' + uid(),
+              anonymous: true,
+              title: '🕶️ Conversa Natural',
+              project: null,
+              model: pickLocalModel(),
+              msgs: []
+            };
+            c = anonChat;
+          } else {
+            const seed = userText.length > 32 ? userText.slice(0, 32) + '…' : userText;
+            c = {
+              id: uid(),
+              title: `🗣️ ${seed}`,
+              project: S.proj,
+              model: pickLocalModel(),
+              msgs: []
+            };
+            S.chats.unshift(c);
+            S.active = c.id;
+          }
+        }
+        c.msgs.push({ r: 'u', t: userText });
+        c.msgs.push({ r: 'a', t: botReply, dur: 'Conversa natural' });
+        save();
+        renderAll();
+      },
+      onClose: () => {
+        renderMain();
+      }
+    });
+  },
   toggleanon: () => {
     setAnonymousMode(!anonMode);
   },
@@ -2847,6 +2914,11 @@ document.addEventListener('keydown', (e) => {
       $('#q').value = '';
       renderList();
     }
+  }
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'v') {
+    e.preventDefault();
+    A.startnatural();
+    return;
   }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') {
     e.preventDefault();

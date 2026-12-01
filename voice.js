@@ -17,7 +17,37 @@
   let speakingId = null;
   let speechQueue = [];
   let currentUtterance = null;
+  let currentAudio = null;
   let speakSessionToken = 0;
+
+  const NEURAL_VOICES = [
+    { id: 'pt-BR-FranciscaNeural', label: '👩 Francisca (Humana · Natural)' },
+    { id: 'pt-BR-AntonioNeural', label: '👨 Antonio (Humana · Masculina)' },
+    { id: 'pt-BR-ThalitaMultilingualNeural', label: '👩 Thalita (Humana · Expressiva)' }
+  ];
+
+  let selectedNeuralVoice = 'pt-BR-FranciscaNeural';
+  try {
+    const savedV = root.localStorage && root.localStorage.getItem('ratel_neural_voice');
+    if (savedV && NEURAL_VOICES.some((v) => v.id === savedV)) {
+      selectedNeuralVoice = savedV;
+    }
+  } catch (_) {}
+
+  function getNeuralVoice() {
+    return selectedNeuralVoice;
+  }
+
+  function setNeuralVoice(voiceId) {
+    if (NEURAL_VOICES.some((v) => v.id === voiceId)) {
+      selectedNeuralVoice = voiceId;
+      try {
+        if (root.localStorage) root.localStorage.setItem('ratel_neural_voice', voiceId);
+      } catch (_) {}
+      notify();
+    }
+    return selectedNeuralVoice;
+  }
 
   function notify() {
     const snapshot = getState();
@@ -110,6 +140,14 @@
     speakSessionToken++;
     speechQueue = [];
     currentUtterance = null;
+    if (currentAudio) {
+      try {
+        currentAudio.pause();
+        currentAudio.currentTime = 0;
+        currentAudio.src = '';
+      } catch (_) {}
+      currentAudio = null;
+    }
     const wasSpeaking = isSpeaking;
     isSpeaking = false;
     speakingId = null;
@@ -129,6 +167,78 @@
     if (wasSpeaking) notify();
   }
 
+  function playBase64Audio(b64, token) {
+    return new Promise((resolve) => {
+      if (token !== speakSessionToken || !b64 || typeof root.Audio !== 'function') {
+        resolve(false);
+        return;
+      }
+      try {
+        const audio = new root.Audio(`data:audio/mpeg;base64,${b64}`);
+        currentAudio = audio;
+        const finish = (ok) => {
+          if (currentAudio === audio) currentAudio = null;
+          resolve(ok);
+        };
+        audio.onended = () => finish(true);
+        audio.onerror = () => finish(false);
+        const playPromise = audio.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch(() => finish(false));
+        }
+      } catch (_) {
+        resolve(false);
+      }
+    });
+  }
+
+  async function speakWithNeuralEngine(chunks, token, options = {}) {
+    if (
+      !root.ratelDesktop ||
+      typeof root.ratelDesktop.voiceSynthesizeNeural !== 'function' ||
+      typeof root.Audio !== 'function'
+    ) {
+      return false;
+    }
+    const voice = options.voice || selectedNeuralVoice || 'pt-BR-FranciscaNeural';
+    const ratePct =
+      typeof options.rate === 'number'
+        ? `${options.rate >= 1 ? '+' : ''}${Math.round((options.rate - 1) * 100)}%`
+        : '+6%';
+
+    // Pré-carrega o primeiro trecho e, enquanto toca, já sintetiza o próximo em paralelo
+    let nextPromise = root.ratelDesktop.voiceSynthesizeNeural({
+      text: chunks[0],
+      voice,
+      rate: ratePct
+    });
+
+    for (let i = 0; i < chunks.length; i++) {
+      if (token !== speakSessionToken) return true;
+      const synthRes = await nextPromise.catch(() => null);
+      if (token !== speakSessionToken) return true;
+
+      if (!synthRes || !synthRes.ok || !synthRes.audioBase64) {
+        return i > 0; // Se falhou já na primeira frase, deixa cair para o fallback local
+      }
+
+      // Dispara prefetch da próxima frase antes de começar a tocar a atual
+      if (i + 1 < chunks.length) {
+        nextPromise = root.ratelDesktop.voiceSynthesizeNeural({
+          text: chunks[i + 1],
+          voice,
+          rate: ratePct
+        });
+      }
+
+      const played = await playBase64Audio(synthRes.audioBase64, token);
+      if (!played && token === speakSessionToken) {
+        return i > 0;
+      }
+    }
+    return true;
+  }
+
   async function speak(rawText, options = {}) {
     const chunks = splitIntoSentences(rawText);
     if (!chunks.length) return false;
@@ -138,6 +248,21 @@
     isSpeaking = true;
     speakingId = options.id || 'default';
     notify();
+
+    // 1. Prioriza a Voz Neural Humana (Microsoft Neural TTS — Francisca / Antonio / Thalita)
+    if (options.useNeural !== false) {
+      const neuralOk = await speakWithNeuralEngine(chunks, token, options);
+      if (neuralOk) {
+        if (token === speakSessionToken) {
+          isSpeaking = false;
+          speakingId = null;
+          notify();
+          if (typeof options.onEnd === 'function') options.onEnd();
+        }
+        return true;
+      }
+      if (token !== speakSessionToken) return false;
+    }
 
     const fullCleaned = chunks.join(' ');
     const synth = root.speechSynthesis;
@@ -298,7 +423,10 @@
     // 1. Prioriza o reconhecedor nativo do Windows 10/11 via IPC no app Electron
     if (root.ratelDesktop && typeof root.ratelDesktop.voiceListenStart === 'function') {
       try {
-        const res = await root.ratelDesktop.voiceListenStart({ lang: options.lang || 'pt-BR' });
+        const res = await root.ratelDesktop.voiceListenStart({
+          lang: options.lang || 'pt-BR',
+          fastSilence: Boolean(options.fastSilence)
+        });
         isListening = false;
         listeningTargetId = null;
         notify();
@@ -416,6 +544,9 @@
   }
 
   return {
+    NEURAL_VOICES,
+    getNeuralVoice,
+    setNeuralVoice,
     getState,
     onChange,
     cleanTextForSpeech,

@@ -425,7 +425,7 @@
     return m.t;
   }
 
-  function streamChat({ model, messages, systemPrompt, think, temperature, onChunk, onDone, onError }) {
+  function streamChat({ model, messages, systemPrompt, think, temperature, numPredict, maxHistory = 16, onChunk, onDone, onError }) {
     const apiMessages = [];
     if (systemPrompt && typeof systemPrompt === 'string' && systemPrompt.trim()) {
       apiMessages.push({
@@ -434,9 +434,10 @@
       });
     }
 
+    const historyLimit = typeof maxHistory === 'number' && maxHistory > 0 ? maxHistory : 16;
     const history = (messages || [])
       .filter((m) => m && typeof m.t === 'string' && (m.t.trim() || (m.files && m.files.length)) && !m.err)
-      .slice(-16)
+      .slice(-historyLimit)
       .map((m) => {
         const msgObj = {
           role: m.r === 'u' ? 'user' : 'assistant',
@@ -463,7 +464,8 @@
           model,
           messages: apiMessages,
           think: Boolean(think),
-          temperature
+          temperature,
+          numPredict
         },
         {
           onChunk: (delta, thinkingDelta) => {
@@ -485,7 +487,10 @@
     (async () => {
       try {
         const payload = { model, messages: apiMessages, stream: true, think: Boolean(think) };
-        if (typeof temperature === 'number') payload.options = { temperature };
+        const opts = {};
+        if (typeof temperature === 'number') opts.temperature = temperature;
+        if (typeof numPredict === 'number' && numPredict > 0) opts.num_predict = Math.floor(numPredict);
+        if (Object.keys(opts).length) payload.options = opts;
         const res = await fetch(`${baseUrl}/api/chat`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
