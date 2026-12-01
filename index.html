@@ -18,10 +18,15 @@
   <div class="app" id="app">
     <aside>
       <div class="brand"><span id="lg" data-rive-slot="mascot-brand"></span>Ratel</div>
-      <button class="new" data-act="new">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#14110F" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 2v12M2 8h12"/></svg>
-        Nova conversa
-      </button>
+      <div class="new-row">
+        <button class="new" data-act="new">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#14110F" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 2v12M2 8h12"/></svg>
+          Nova conversa
+        </button>
+        <button class="anon-side-btn" id="btn-anon-side" data-act="toggleanon" type="button" title="Modo Anônimo (Ctrl+Shift+N) — Conversa 100% temporária sem histórico nem memórias" aria-label="Alternar Modo Anônimo" aria-pressed="false">
+          <span aria-hidden="true">🕶️</span>
+        </button>
+      </div>
       <input id="q" class="sr" type="search" placeholder="Buscar conversas" aria-label="Buscar conversas">
       <button class="ghost" type="button" id="productivity-open">Ferramentas do Ratel <small>Ctrl+K</small></button>
       <button class="ghost memory-nav" type="button" data-memory="open">Memórias</button>
@@ -44,6 +49,10 @@
         </button>
         <div class="ttl" id="ttl" title="Duplo clique para renomear conversa">Ratel</div>
         <select class="proj-sel" id="proj-sel" aria-label="Projeto da conversa" title="Mover conversa de projeto"></select>
+        <button class="ghost anon-top-btn" id="btn-anon-top" data-act="toggleanon" type="button" aria-label="Alternar Modo Anônimo (Ctrl+Shift+N)" aria-pressed="false" title="Modo Anônimo (Ctrl+Shift+N) — Conversa 100% temporária sem salvar no histórico ou memórias">
+          <span aria-hidden="true">🕶️</span>
+          <span id="anon-top-lbl">Anônimo</span>
+        </button>
         <button class="ib" id="btn-export" data-act="export" aria-label="Exportar conversa" title="Exportar conversa (.md ou .txt)">
           <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3v8.5M5.5 8.5L9 12l3.5-3.5M3.5 14.5h11"/></svg>
         </button>
@@ -142,6 +151,8 @@
         </div>
         <div class="chips" id="chips">
           <button class="chip" data-act="startbuilder">🎨 Criar App / Site</button>
+          <button class="chip" data-act="openmapsprospector">📍 Prospectar Clientes (Maps)</button>
+          <button class="chip" data-act="toggleanon">🕶️ Conversa Anônima</button>
           <button class="chip" data-advanced-only hidden data-act="openextras">⚡ Conversor de Arquivos</button>
           <button class="chip" data-act="startimg">Gerar uma imagem</button>
           <button class="chip" data-advanced-only hidden data-act="launch">Lançar Claude Code</button>
@@ -200,11 +211,17 @@
       <header class="as-top">
         <button class="ib" type="button" data-act="side" title="Alternar barra lateral" aria-label="Alternar barra lateral">☰</button>
         <div><span class="as-eyebrow">RATEL / MODO DARK</span><h1>Central do Agente <span class="as-beta">LOCAL</span></h1></div>
+        <div class="as-mode-tabs" role="tablist" aria-label="Variações do Agente">
+          <button type="button" class="as-mode-tab on" id="as-tab-mission" data-studio-mode="mission" role="tab" aria-selected="true">◈ Missão Geral (Web &amp; Freelas)</button>
+          <button type="button" class="as-mode-tab" id="as-tab-maps" data-studio-mode="maps" role="tab" aria-selected="false">📍 Prospector Google Maps (Clientes)</button>
+        </div>
         <button class="ghost as-top-control" id="as-top-control" type="button" data-studio="pause" disabled>Pausar</button>
         <button class="ghost" type="button" data-studio="close">Voltar ao chat</button>
       </header>
       <div class="as-layout">
         <section class="as-workspace" aria-label="Missão e resultados">
+          <!-- VARIAÇÃO 1: MISSÃO GERAL -->
+          <div id="as-view-mission">
           <div class="as-overview"><div><span class="as-eyebrow">SEU AGENTE, EM CAMPO</span><h2>Ideias viram próximos passos.</h2><p>Pesquise oportunidades, avalie caminhos e prepare seu próximo projeto.</p></div><span class="as-status" id="as-status">Aguardando missão</span></div>
           <section class="as-scene" id="as-scene" data-rive-slot="agent-station" data-activity="idle" aria-label="Animação do agente: aguardando missão">
             <div class="as-scene-top"><span><i></i> RATEL / ESTAÇÃO 01</span><span id="as-live-label">EM ESPERA</span></div>
@@ -252,6 +269,123 @@
           </section>
           <section class="as-plan-panel"><h3>Plano da missão</h3><p id="as-plan-status">Salve uma missão para ver as etapas.</p><div id="as-plan"></div></section><section class="as-results-panel"><div class="as-section-heading"><h3>Radar de oportunidades</h3><select id="as-filter" aria-label="Filtrar oportunidades"><option value="all">Todas</option><option value="saved">Candidatar</option><option value="applied">Candidatado</option><option value="completed">Concluído</option><option value="new">Analisar</option><option value="dismissed">Descartadas</option></select></div><div id="as-results" class="as-results"><div class="as-empty">Os links encontrados aparecerão aqui, com fonte e análise. Nenhuma oportunidade é inventada para preencher este painel.</div></div></section>
           <details class="as-research-sources"><summary id="as-sources-title">Fontes examinadas e descartes</summary><div id="as-sources-list"></div></details><details class="as-finance"><summary>Receitas e despesas <span>Registro manual</span></summary><div class="as-finance-stats"><div>Receitas<strong id="as-income">R$ 0,00</strong></div><div>Despesas<strong id="as-expenses">R$ 0,00</strong></div><div>Saldo registrado<strong id="as-balance">R$ 0,00</strong></div></div><p>Sem conexão com banco ou carteira. Registre apenas valores reais; ao atingir o teto de despesas, a busca pausa.</p><form id="as-ledger-form"><select id="as-ledger-type" aria-label="Tipo de lançamento"><option value="income">Receita</option><option value="expense">Despesa</option></select><input id="as-ledger-value" type="number" min="0.01" step="0.01" placeholder="R$" aria-label="Valor" required><input id="as-ledger-note" maxlength="300" placeholder="Descrição do lançamento" aria-label="Descrição do lançamento" required><button type="submit" class="ghost" id="as-ledger-add" disabled>Registrar</button></form><div id="as-ledger-list"></div></details>
+          </div>
+
+          <!-- VARIAÇÃO 2: AGENTE PROSPECTOR GOOGLE MAPS (POSSÍVEIS CLIENTES) -->
+          <div id="as-view-maps" hidden>
+            <div class="as-overview">
+              <div>
+                <span class="as-eyebrow">AGENTE PROSPECTOR B2B · GOOGLE MAPS</span>
+                <h2>Encontre possíveis clientes e verifique quem tem site.</h2>
+                <p>O agente pesquisa estabelecimentos no Google Maps, extrai telefone, endereço e nota, verifica automaticamente se possuem site ativo ou apenas rede social e monta sua lista pronta para prospecção.</p>
+              </div>
+              <span class="as-status" id="mp-status-badge">Pronto para prospectar</span>
+            </div>
+
+            <div class="as-stats mp-stats-grid">
+              <div><span>Total na Lista</span><strong id="mp-stat-total">0</strong></div>
+              <div class="mp-stat-nosite"><span>🔴 Sem Site Próprio</span><strong id="mp-stat-nosite">0</strong></div>
+              <div class="mp-stat-social"><span>🟡 Só Rede Social</span><strong id="mp-stat-social">0</strong></div>
+              <div class="mp-stat-hassite"><span>🟢 Com Site Ativo</span><strong id="mp-stat-hassite">0</strong></div>
+              <div><span>⭐ Selecionados</span><strong id="mp-stat-selected">0</strong></div>
+            </div>
+
+            <div class="mp-progress-banner" id="mp-progress-banner">
+              <span class="as-scene-dot" id="mp-progress-dot"></span>
+              <span id="mp-progress-text">Pronto para buscar possíveis clientes no Google Maps</span>
+            </div>
+
+            <section class="as-mission-panel mp-search-card">
+              <div class="as-section-heading">
+                <h3>📍 Configurar Busca no Google Maps</h3>
+                <div>
+                  <button type="button" class="as-link" id="mp-toggle-manual-btn">+ Adicionar cliente manual</button>
+                  <button type="button" class="as-link" id="mp-open-maps-btn">🗺️ Abrir Google Maps externo</button>
+                </div>
+              </div>
+
+              <form id="mp-search-form">
+                <div class="as-form-grid">
+                  <label class="as-field">
+                    <span>Nicho / Tipo de Estabelecimento</span>
+                    <input id="mp-niche" type="text" maxlength="120" required value="Clínicas Odontológicas" placeholder="Ex.: Clínicas Odontológicas, Restaurantes, Oficinas, Advogados…">
+                  </label>
+                  <label class="as-field">
+                    <span>Cidade / Bairro / Região</span>
+                    <input id="mp-region" type="text" maxlength="120" required value="São Paulo, SP" placeholder="Ex.: Curitiba, PR · Pinheiros, São Paulo · Belo Horizonte, MG">
+                  </label>
+                  <label class="as-field">
+                    <span>Meta de Clientes nesta Busca</span>
+                    <select id="mp-target-count">
+                      <option value="10">10 possíveis clientes (Rápido)</option>
+                      <option value="15" selected>15 possíveis clientes (Recomendado)</option>
+                      <option value="25">25 possíveis clientes (Amplo)</option>
+                      <option value="40">40 possíveis clientes (Profundo)</option>
+                    </select>
+                  </label>
+                  <label class="as-field">
+                    <span>Seu Serviço (para gerar mensagem de abordagem IA)</span>
+                    <input id="mp-service-offer" type="text" maxlength="180" value="Criação de sites profissionais, landing pages e posicionamento no Google" placeholder="Ex.: Criação de sites profissionais, gestão de tráfego, design…">
+                  </label>
+                </div>
+
+                <label class="mp-check-row">
+                  <input type="checkbox" id="mp-verify-http" checked>
+                  <span>Verificar automaticamente se o site de cada cliente abre (HTTP/HTTPS) e classificar quem só tem Instagram/Facebook</span>
+                </label>
+
+                <div class="as-controls">
+                  <button type="submit" class="as-primary" id="mp-start-btn">📍 Buscar no Google Maps &amp; Verificar Sites</button>
+                  <button type="button" class="ghost" id="mp-pause-btn" disabled>⏸ Pausar busca</button>
+                </div>
+              </form>
+
+              <!-- Caixa colapsável para adicionar cliente manualmente -->
+              <form id="mp-manual-form" class="mp-manual-form" hidden>
+                <h4>Adicionar Cliente Manualmente à Lista</h4>
+                <div class="as-form-grid">
+                  <label class="as-field"><span>Nome da Empresa *</span><input id="mp-man-name" type="text" required placeholder="Ex.: Padaria Estrela"></label>
+                  <label class="as-field"><span>Nicho / Categoria</span><input id="mp-man-category" type="text" placeholder="Ex.: Padaria e Confeitaria"></label>
+                  <label class="as-field"><span>Telefone / WhatsApp</span><input id="mp-man-phone" type="text" placeholder="Ex.: (11) 99999-0000"></label>
+                  <label class="as-field"><span>Site ou Instagram (deixe vazio se não tiver)</span><input id="mp-man-website" type="text" placeholder="Ex.: https://instagram.com/padaria ou vazio"></label>
+                  <label class="as-field" style="grid-column:1 / -1"><span>Endereço / Cidade</span><input id="mp-man-address" type="text" placeholder="Ex.: Rua Augusta, 1200 - São Paulo, SP"></label>
+                </div>
+                <div class="as-controls" style="margin-top:12px">
+                  <button type="submit" class="as-primary">Salvar Cliente na Lista</button>
+                  <button type="button" class="ghost" id="mp-man-cancel-btn">Cancelar</button>
+                </div>
+              </form>
+            </section>
+
+            <!-- Lista de Clientes Prospectados -->
+            <section class="as-results-panel">
+              <div class="as-section-heading mp-results-header">
+                <div>
+                  <h3>📋 Lista de Possíveis Clientes</h3>
+                  <div class="mp-filter-pills" role="group" aria-label="Filtrar clientes por status de site">
+                    <button type="button" class="mp-filter-pill on" data-mp-filter="all">Todos</button>
+                    <button type="button" class="mp-filter-pill" data-mp-filter="no_website">🔴 Sem Site</button>
+                    <button type="button" class="mp-filter-pill" data-mp-filter="social_only">🟡 Só Rede Social</button>
+                    <button type="button" class="mp-filter-pill" data-mp-filter="has_website">🟢 Com Site Ativo</button>
+                    <button type="button" class="mp-filter-pill" data-mp-filter="selected">⭐ Selecionados</button>
+                  </div>
+                </div>
+                <div class="mp-export-bar">
+                  <input type="search" id="mp-query-input" class="mp-query-input" placeholder="Buscar na lista (nome, endereço, telefone)…">
+                  <button type="button" class="ghost" id="mp-export-xlsx-btn" title="Exportar lista para planilha Excel (.xlsx)">📊 Excel (.xlsx)</button>
+                  <button type="button" class="ghost" id="mp-export-csv-btn" title="Exportar lista para CSV (.csv)">📄 CSV</button>
+                  <button type="button" class="ghost" id="mp-export-md-btn" title="Exportar lista para Markdown (.md)">📝 Markdown</button>
+                  <button type="button" class="ghost et-discard-btn" id="mp-clear-list-btn" title="Limpar toda a lista">🗑️ Limpar</button>
+                </div>
+              </div>
+
+              <div id="mp-leads-list" class="mp-leads-list">
+                <div class="as-empty">
+                  Escolha o nicho e a cidade acima e clique em <strong>📍 Buscar no Google Maps &amp; Verificar Sites</strong> para montar sua lista de clientes com telefone, endereço, nota e diagnóstico do site.
+                </div>
+              </div>
+            </section>
+          </div>
         </section>
         <section class="as-chat" aria-label="Chat e atividade do agente"><div class="as-chat-heading"><div><span class="as-eyebrow">CANAL DIRETO</span><h2>Converse com o agente</h2></div><span class="as-chat-indicator" aria-hidden="true"></span></div><div class="as-chat-tabs" role="group" aria-label="Filtrar canal"><button type="button" class="on" data-studio-filter="all" aria-pressed="true">Tudo</button><button type="button" data-studio-filter="chat" aria-pressed="false">Conversa</button><button type="button" data-studio-filter="log" aria-pressed="false">Atividade</button></div><div class="as-feed" id="as-feed" role="log" aria-label="Conversa e atividade" aria-live="polite"><div class="as-chat-welcome"><span aria-hidden="true">◈</span><strong>Vamos construir seu próximo passo.</strong><p>Defina uma missão. Aqui você acompanha as consultas, recebe análises e conversa com o agente.</p></div></div><div class="as-stream" id="as-stream" hidden aria-label="Resposta em andamento"></div><div class="as-live-feedback" id="as-live-feedback" role="status" aria-live="polite" hidden><span class="as-dots" aria-hidden="true"><i></i><i></i><i></i></span><div><strong id="as-live-feedback-label">Preparando resposta…</strong><small id="as-live-feedback-time">0 s</small></div><button type="button" data-studio="pause" title="Interromper a tarefa">Parar</button></div><div class="as-quick-actions"><button type="button" data-studio="proposal">Rascunhar proposta</button><button type="button" data-studio="product">Planejar produto</button></div><form class="as-chat-form" id="as-chat-form"><textarea id="as-chat-input" rows="2" maxlength="2500" placeholder="Pergunte, ajuste a direção ou peça um rascunho…" aria-label="Mensagem para o agente"></textarea><button type="button" class="ib mic-btn as-mic-btn" id="as-mic-btn" data-studio="mic" aria-label="Falar com o agente pelo microfone" title="Falar com o agente pelo microfone"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4M8 21h8"/></svg></button><button type="submit" class="as-primary" id="as-chat-send" aria-label="Enviar mensagem ao agente" disabled>↑</button></form><p class="as-chat-note" id="as-chat-note">Conversar pausa a busca. Você escolhe quando retomar.</p></section>
       </div>
@@ -268,6 +402,7 @@
         </div>
         <div class="et-top-tabs" role="tablist" aria-label="Seções de Funções Extras">
           <button type="button" class="et-tab on" data-et-tab="converter" role="tab" aria-selected="true">🔄 Conversor de Arquivos</button>
+          <button type="button" class="et-tab" data-et-tab="video" role="tab" aria-selected="false">🎬 Geração &amp; Config. de Vídeo</button>
           <button type="button" class="et-tab" data-et-tab="optimizer" role="tab" aria-selected="false">📊 Otimizador de Planilhas IA</button>
           <button type="button" class="et-tab" data-et-tab="inspector" role="tab" aria-selected="false">🔍 Inspetor &amp; Hash / Texto</button>
         </div>
@@ -450,6 +585,229 @@
             <div id="et-insp-result" class="et-utility-result">
               <p class="et-muted">Nenhum arquivo selecionado. Clique no botão acima para analisar hashes SHA-256, MD5, tamanho exato e conteúdo textual.</p>
             </div>
+          </div>
+        </section>
+
+        <!-- ABA 4: CONFIGURAÇÃO DE CRIAÇÃO DE VÍDEO E GERAÇÃO DE VÍDEO -->
+        <section class="et-section" id="et-sec-video" role="tabpanel" hidden>
+          <div class="et-hero-bar">
+            <div>
+              <span class="as-eyebrow">ESTÚDIO DE VÍDEO · RENDERIZAÇÃO &amp; IA LOCAL</span>
+              <h2>Configuração de Criação de Vídeo e Geração de Vídeo</h2>
+              <p>Configure proporção (16:9, 9:16 Reels/TikTok, 1:1), resolução (HD/Full HD), taxa de quadros (24/30/60 FPS), duração, movimento de câmera e motor de geração para criar vídeos MP4 ou GIFs animados direto no seu computador.</p>
+            </div>
+            <div class="et-badges">
+              <span class="et-badge"><i></i> MP4 · GIF · AVI</span>
+              <span class="et-badge">16:9 · 9:16 · 1:1</span>
+            </div>
+          </div>
+
+          <div class="et-converter-grid">
+            <!-- Coluna Principal: Prompt / Cenas + Palco de Geração de Vídeo -->
+            <div class="et-main-col">
+              <div class="et-queue-card">
+                <div class="et-card-header">
+                  <div>
+                    <h3>🎬 Geração de Vídeo</h3>
+                    <small>Descreva a cena ou roteiro (separe cenas por linha ou ponto) e adicione imagens de referência se desejar.</small>
+                  </div>
+                </div>
+
+                <label class="et-field">
+                  <span>Prompt / Roteiro das Cenas do Vídeo</span>
+                  <textarea id="et-vid-prompt" class="et-textarea" rows="4" placeholder="Ex: Apresentação cinematográfica do projeto Ratel com luzes neon carmesim. Transição para painel de inteligência artificial rodando localmente na GPU. Encerramento com logotipo em destaque."></textarea>
+                </label>
+
+                <div class="et-vid-assets-bar">
+                  <button type="button" class="ghost" id="et-vid-pick-imgs-btn">🖼️ Adicionar Imagens / Cenas Base (Opcional)</button>
+                  <button type="button" class="ghost et-discard-btn" id="et-vid-clear-imgs-btn" hidden>✕ Descartar imagens</button>
+                  <span class="et-muted" id="et-vid-imgs-summary">Nenhuma imagem anexada (usará geração visual automática / Forge IA).</span>
+                </div>
+
+                <div class="et-vid-generate-bar">
+                  <div class="et-vid-spec-pill" id="et-vid-spec-summary">16:9 · 720p · 24 FPS · 5s · MP4</div>
+                  <button type="button" class="as-primary et-vid-gen-btn" id="et-vid-generate-btn">🎬 Gerar Vídeo Agora</button>
+                </div>
+              </div>
+
+              <!-- Player / Resultado do Vídeo Gerado -->
+              <div class="et-queue-card">
+                <div class="et-card-header">
+                  <div>
+                    <h3>Pré-visualização &amp; Resultado</h3>
+                    <small id="et-vid-status-sub">O vídeo gerado será exibido aqui com atalhos para abrir ou mostrar na pasta.</small>
+                  </div>
+                  <button type="button" class="ghost et-discard-btn" id="et-vid-discard-result-btn" hidden>✕ Descartar vídeo atual</button>
+                </div>
+
+                <div id="et-vid-stage" class="et-vid-stage">
+                  <div class="et-empty-state">
+                    <span>🎞️</span>
+                    <p>Configure os parâmetros ao lado, escreva o prompt acima e clique em <strong>Gerar Vídeo Agora</strong>.</p>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Gerenciador de Modelos Profissionais Forge (4GB VRAM) + Pipeline 3 Etapas -->
+              <div class="et-queue-card et-forge-models-card">
+                <div class="et-card-header">
+                  <div>
+                    <h3>🎨 Modelos Profissionais de Imagem &amp; Vídeo (Forge 4GB VRAM)</h3>
+                    <small>Troque o modelo base <code>v1-5-pruned</code> por modelos fotorrealistas/cinematográficos e acompanhe o Pipeline de 3 Etapas (Pesos Forçados + Filtro CLAHE/Unsharp + Juiz Visual com Autocorreção).</small>
+                  </div>
+                  <button type="button" class="ghost" id="et-forge-refresh-models-btn">↻ Atualizar modelos</button>
+                </div>
+
+                <div class="et-forge-pipeline-banner">
+                  <span class="et-forge-stage-pill">✅ Etapa 1: Decomposição &amp; Pesos Forçados <code>(sujeito:1.38)</code></span>
+                  <span class="et-forge-stage-pill">✨ Etapa 2: Filtro Adaptativo CLAHE + Nitidez Unsharp</span>
+                  <span class="et-forge-stage-pill">⚖️ Etapa 3: Juiz Visual IA + Autocorreção <code>img2img</code></span>
+                </div>
+
+                <div class="et-forge-active-row">
+                  <label class="et-field" style="flex:1;margin:0">
+                    <span>Checkpoint Ativo no Stable Diffusion Forge</span>
+                    <select id="et-forge-active-select" class="et-select">
+                      <option value="v1-5-pruned-emaonly.safetensors">v1-5-pruned-emaonly.safetensors (Padrão)</option>
+                    </select>
+                  </label>
+                  <button type="button" class="as-primary" id="et-forge-apply-model-btn">Ativar Modelo Selecionado</button>
+                </div>
+
+                <div id="et-forge-dl-box" class="et-forge-dl-box" hidden>
+                  <div class="et-forge-dl-head">
+                    <strong id="et-forge-dl-title">Baixando modelo profissional…</strong>
+                    <span id="et-forge-dl-stats">0%</span>
+                  </div>
+                  <div class="pull-bar"><div class="pull-fill" id="et-forge-dl-fill" style="width:2%"></div></div>
+                  <div class="et-forge-dl-foot">
+                    <small id="et-forge-dl-path">Salvando diretamente em webui/models/Stable-diffusion…</small>
+                    <button type="button" class="ghost et-discard-btn" id="et-forge-dl-cancel-btn">✕ Cancelar download</button>
+                  </div>
+                </div>
+
+                <div id="et-forge-catalog-grid" class="et-forge-catalog-grid">
+                  <!-- Renderizado dinamicamente por extra-tools-ui.js -->
+                </div>
+              </div>
+            </div>
+
+            <!-- Coluna Lateral: Configuração de Criação de Vídeo -->
+            <aside class="et-side-col">
+              <div class="et-side-card">
+                <div class="et-card-header" style="margin-bottom:12px">
+                  <h3>⚙️ Configuração de Criação de Vídeo</h3>
+                </div>
+
+                <label class="et-field">
+                  <span>Proporção de Tela (Formato)</span>
+                  <select id="et-vid-aspect" class="et-select">
+                    <option value="16:9" selected>16:9 — Horizontal (YouTube / Monitor)</option>
+                    <option value="9:16">9:16 — Vertical (Reels / TikTok / Shorts)</option>
+                    <option value="1:1">1:1 — Quadrado (Feed / Post)</option>
+                  </select>
+                </label>
+
+                <div class="et-vid-two-col">
+                  <label class="et-field">
+                    <span>Resolução</span>
+                    <select id="et-vid-resolution" class="et-select">
+                      <option value="480p">480p (SD Rápido)</option>
+                      <option value="720p" selected>720p (HD Padrão)</option>
+                      <option value="1080p">1080p (Full HD)</option>
+                    </select>
+                  </label>
+
+                  <label class="et-field">
+                    <span>Taxa de Quadros (FPS)</span>
+                    <select id="et-vid-fps" class="et-select">
+                      <option value="24" selected>24 FPS (Cinema)</option>
+                      <option value="30">30 FPS (Fluido)</option>
+                      <option value="60">60 FPS (Ultra)</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div class="et-vid-two-col">
+                  <label class="et-field">
+                    <span>Duração: <strong id="et-vid-duration-lbl">5 s</strong></span>
+                    <input type="range" id="et-vid-duration" min="2" max="20" step="1" value="5">
+                  </label>
+
+                  <label class="et-field">
+                    <span>Formato de Saída</span>
+                    <select id="et-vid-format" class="et-select">
+                      <option value="mp4" selected>MP4 (.mp4)</option>
+                      <option value="gif">GIF Animado (.gif)</option>
+                      <option value="avi">AVI (.avi)</option>
+                    </select>
+                  </label>
+                </div>
+
+                <label class="et-field">
+                  <span>Movimento de Câmera</span>
+                  <select id="et-vid-motion" class="et-select">
+                    <option value="kenburns_zoom_in" selected>Zoom In Cinematográfico (Ken Burns)</option>
+                    <option value="kenburns_zoom_out">Zoom Out Suave</option>
+                    <option value="pan_left_right">Panorâmica Horizontal (Esq → Dir)</option>
+                    <option value="pan_bottom_top">Panorâmica Vertical (Baixo → Cima)</option>
+                    <option value="static">Câmera Estática</option>
+                  </select>
+                </label>
+
+                <label class="et-field">
+                  <span>Estilo Visual</span>
+                  <select id="et-vid-style" class="et-select">
+                    <option value="cinematic" selected>Cinematográfico (Dark &amp; Carmesim)</option>
+                    <option value="cyberpunk">Cyberpunk Neon</option>
+                    <option value="anime">Anime / Ilustração Vibrante</option>
+                    <option value="realistic">Realista &amp; Sobrio</option>
+                    <option value="minimal">Minimalista Monocromático</option>
+                  </select>
+                </label>
+
+                <label class="et-field">
+                  <span>Motor de Geração</span>
+                  <select id="et-vid-engine" class="et-select">
+                    <option value="forge" selected>Stable Diffusion Forge IA + Optical Flow (GPU Local)</option>
+                    <option value="native">Motor Procedural / Imagens Anexadas (Sem Forge)</option>
+                    <option value="comfyui">ComfyUI Servidor Local (127.0.0.1:8188)</option>
+                    <option value="custom_api">Endpoint de Vídeo IA Customizado</option>
+                  </select>
+                </label>
+
+                <label class="et-field">
+                  <span>Servidor de IA (Forge / ComfyUI / API)</span>
+                  <input type="text" id="et-vid-host" class="et-input" value="http://127.0.0.1:7860" placeholder="http://127.0.0.1:7860">
+                </label>
+
+                <label class="et-field">
+                  <span>Pasta de Destino dos Vídeos</span>
+                  <div class="et-folder-row">
+                    <input type="text" id="et-vid-output-dir" readonly placeholder="Pasta padrão de vídeos do Ratel">
+                    <button type="button" class="ghost" id="et-vid-pick-dir-btn">Pasta…</button>
+                    <button type="button" class="ghost" id="et-vid-reset-dir-btn" hidden>×</button>
+                  </div>
+                </label>
+
+                <label class="et-check-row">
+                  <input type="checkbox" id="et-vid-subtitles">
+                  <span>Sobrepor legenda com o texto do roteiro no vídeo</span>
+                </label>
+
+                <button type="button" class="ghost et-save-cfg-btn" id="et-vid-save-config-btn">💾 Salvar Configuração de Vídeo</button>
+              </div>
+
+              <div class="et-side-card et-history-card">
+                <div class="et-card-header">
+                  <h3>Vídeos Gerados</h3>
+                  <button type="button" class="as-link" id="et-vid-clear-history-btn">Limpar</button>
+                </div>
+                <div class="et-history-list" id="et-vid-history-list">
+                  <div class="et-empty-small">Os vídeos criados nesta sessão aparecerão aqui.</div>
+                </div>
+              </div>
+            </aside>
           </div>
         </section>
       </div>

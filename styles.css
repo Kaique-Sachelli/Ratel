@@ -136,6 +136,83 @@
 :root[data-mode="advanced"] .top { border-bottom: 1px solid var(--bd); }
 :root[data-mode="advanced"] .ov { background: rgba(0, 0, 0, .74); backdrop-filter: blur(6px); }
 
+/* ==========================================================================
+   Modo Anônimo (Conversa Temporária 100% Efêmera — Tema Cinza Integral)
+   ========================================================================== */
+:root[data-anonymous="true"] {
+  color-scheme: dark;
+  --bg: #26282B !important;
+  --s1: #2F3236 !important;
+  --s2: #383C41 !important;
+  --s3: #43484E !important;
+  --tx: #ECEEEF !important;
+  --mu: #A5ABB2 !important;
+  --bd: #4A4F56 !important;
+  --bd-subtle: rgba(236, 238, 239, 0.08) !important;
+  --mel: #9CA3AF !important;
+  --accent-rgb: 156, 163, 175 !important;
+  --sh: rgba(0, 0, 0, 0.5) !important;
+  --sh-lg: 0 20px 56px rgba(0, 0, 0, 0.55), 0 2px 10px rgba(0, 0, 0, 0.3) !important;
+  --glass: rgba(47, 50, 54, 0.92) !important;
+  --ok: #9CA3AF !important;
+  --warn: #B0B7C0 !important;
+  --err: #D1D5DB !important;
+  --logo-bg: #32363B !important;
+  --logo-edge: #9CA3AF !important;
+  --logo-face: #1F2225 !important;
+  --logo-coat: #D1D5DB !important;
+  --logo-eyes: #E5E7EB !important;
+}
+
+.new-row {
+  display: flex;
+  align-items: stretch;
+  gap: 7px;
+}
+.new-row > .new {
+  flex: 1;
+  min-width: 0;
+}
+.anon-side-btn {
+  width: 42px;
+  border-radius: var(--r-sm, 10px);
+  border: 1px solid var(--bd);
+  background: var(--s2);
+  color: var(--tx);
+  font-size: 17px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 150ms ease, background-color 150ms ease, transform 150ms ease, box-shadow 150ms ease;
+}
+.anon-side-btn:hover {
+  border-color: var(--mel);
+  background: var(--s3);
+}
+.anon-side-btn[aria-pressed="true"],
+.anon-top-btn[aria-pressed="true"] {
+  border-color: var(--mel) !important;
+  background: var(--s3) !important;
+  color: var(--tx) !important;
+  box-shadow: 0 0 14px rgba(156, 163, 175, 0.22);
+}
+.anon-top-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 999px;
+}
+:root[data-anonymous="true"] .comp {
+  border-color: var(--bd);
+  background: var(--s1);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.32);
+}
+
 * {
   box-sizing: border-box;
   scrollbar-width: thin;

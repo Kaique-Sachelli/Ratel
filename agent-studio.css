@@ -187,3 +187,331 @@
 .as-scene[data-activity="browsing"] .as-hand-left,.as-scene[data-activity="browsing"] .as-hand-right{animation:as-type .5s ease-in-out infinite alternate}
 @keyframes as-typing{50%{opacity:.3;transform:translateY(-3px)}}
 @media(prefers-reduced-motion:reduce){.as-dots i{animation:none}}
+
+/* ==========================================================================
+   Seletor de Variação do Agente & Agente Prospector Google Maps
+   ========================================================================== */
+.as-mode-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #14111b;
+  border: 1px solid #382838;
+  border-radius: 10px;
+  padding: 4px;
+  -webkit-app-region: no-drag;
+}
+
+.as-mode-tab {
+  border: 0;
+  background: transparent;
+  color: #b4a3bc;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 6px 12px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.as-mode-tab:hover {
+  color: #f3eef2;
+}
+
+.as-mode-tab.on {
+  background: rgba(255, 64, 86, 0.18);
+  color: #ff8c9b;
+  box-shadow: inset 0 0 0 1px rgba(255, 64, 86, 0.42);
+}
+
+.mp-stats-grid {
+  grid-template-columns: repeat(5, 1fr);
+}
+
+.mp-stat-nosite strong {
+  color: #ff7c8c !important;
+}
+
+.mp-stat-social strong {
+  color: #fbbf24 !important;
+}
+
+.mp-stat-hassite strong {
+  color: #86efac !important;
+}
+
+.mp-progress-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  background: #14111c;
+  border: 1px solid #392738;
+  border-radius: 11px;
+  font-size: 12.5px;
+  color: #e4d5e8;
+  margin-bottom: 18px;
+}
+
+.mp-progress-banner[data-running="true"] {
+  border-color: #ff4056;
+  box-shadow: 0 0 18px rgba(255, 64, 86, 0.12);
+}
+
+.mp-progress-banner[data-running="true"] .as-scene-dot {
+  background: #ff4056;
+  box-shadow: 0 0 10px #ff4056;
+}
+
+.mp-search-card {
+  background: var(--as-card);
+  border: 1px solid var(--as-border);
+  border-radius: 14px;
+  padding: 18px;
+}
+
+.mp-check-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 14px;
+  font-size: 12px;
+  color: #cfc1d6;
+  cursor: pointer;
+}
+
+.mp-check-row input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  accent-color: #ff4056;
+}
+
+.mp-manual-form {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px dashed #452e42;
+}
+
+.mp-manual-form h4 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: #ff94a4;
+}
+
+.mp-results-header {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.mp-filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.mp-filter-pill {
+  border: 1px solid #38293a;
+  background: #14111b;
+  color: #b7a7c0;
+  border-radius: 99px;
+  padding: 5px 12px;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease;
+}
+
+.mp-filter-pill:hover {
+  border-color: #5b3b54;
+  color: #fff;
+}
+
+.mp-filter-pill.on {
+  border-color: #ff4056;
+  background: rgba(255, 64, 86, 0.16);
+  color: #ff98a6;
+}
+
+.mp-export-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.mp-query-input {
+  width: 220px;
+  font-size: 12px !important;
+  padding: 7px 10px !important;
+}
+
+.mp-export-bar .ghost {
+  font-size: 11.5px;
+  padding: 6px 10px;
+}
+
+.mp-leads-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.mp-lead-card {
+  background: var(--as-card);
+  border: 1px solid #352737;
+  border-radius: 13px;
+  padding: 15px 17px;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.mp-lead-card:hover {
+  border-color: #5b364a;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+
+.mp-lead-card[data-site-status="no_website"] {
+  border-left: 3px solid #ff4056;
+}
+
+.mp-lead-card[data-site-status="social_only"] {
+  border-left: 3px solid #fbbf24;
+}
+
+.mp-lead-card[data-site-status="has_website"] {
+  border-left: 3px solid #4ade80;
+}
+
+.mp-lead-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.mp-lead-title-group h4 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mp-lead-niche {
+  font-size: 11px;
+  font-weight: 500;
+  color: #cab8d4;
+  background: #221b29;
+  border: 1px solid #3a2d44;
+  padding: 2px 8px;
+  border-radius: 99px;
+}
+
+.mp-lead-rating {
+  font-size: 11.5px;
+  color: #fbbf24;
+  font-weight: 600;
+}
+
+.mp-site-badge {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 11px;
+  border-radius: 99px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.mp-site-badge.no_website {
+  background: rgba(255, 64, 86, 0.16);
+  border: 1px solid rgba(255, 64, 86, 0.45);
+  color: #ff8c9b;
+}
+
+.mp-site-badge.social_only {
+  background: rgba(251, 191, 36, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.42);
+  color: #fcd34d;
+}
+
+.mp-site-badge.has_website {
+  background: rgba(74, 222, 128, 0.14);
+  border: 1px solid rgba(74, 222, 128, 0.4);
+  color: #86efac;
+}
+
+.mp-lead-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+  padding: 10px 12px;
+  background: #0e0c14;
+  border: 1px solid #29202e;
+  border-radius: 9px;
+  font-size: 12px;
+  color: #cfc3d8;
+}
+
+.mp-lead-detail-item span {
+  display: block;
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #9687a1;
+  margin-bottom: 3px;
+}
+
+.mp-lead-detail-item strong,
+.mp-lead-detail-item a {
+  color: #f3eef2;
+  word-break: break-word;
+  text-decoration: none;
+}
+
+.mp-lead-detail-item a:hover {
+  color: #ff8090;
+  text-decoration: underline;
+}
+
+.mp-lead-pitch {
+  margin: 10px 0;
+  padding: 11px 13px;
+  background: #18111e;
+  border: 1px solid #492a40;
+  border-radius: 9px;
+  font-size: 12px;
+  color: #ebdcef;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.mp-lead-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #261d2b;
+}
+
+.mp-lead-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.mp-lead-actions button {
+  font-size: 11.5px;
+  padding: 5px 10px;
+}
+

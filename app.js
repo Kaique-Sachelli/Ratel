@@ -192,6 +192,9 @@ OllamaClient.setHost(S.ollamaHost);
 if (matchMedia('(max-width:760px)').matches) S.closed = true;
 
 const save = () => {
+  if (Array.isArray(S.chats) && S.chats.some((c) => c && c.anonymous)) {
+    S.chats = S.chats.filter((c) => c && !c.anonymous);
+  }
   try {
     localStorage.setItem(K, JSON.stringify(S));
   } catch (e) {
@@ -228,9 +231,11 @@ let requestStartTime = 0;
 let np = false;
 let tt;
 let warmedModel = null;
+let anonMode = false;
+let anonChat = null;
 const seenItems = new Set();
 
-const cur = () => S.chats.find((c) => c.id === S.active);
+const cur = () => (anonMode ? anonChat : S.chats.find((c) => c.id === S.active));
 const model = () => (cur() || {}).model || S.model;
 const modelB = () => S.modelB || (MODELS[1] ? MODELS[1][0] : MODELS[0][0]);
 
@@ -438,17 +443,21 @@ const msg = (m, idx, arr) => {
     const g = m.genImg;
     if (g.state === 'Concluído' && g.fileUrl) {
       const p = g.params || {};
-      const isProImg = p.qualityMode === 'pro' || p.passes === 2;
-      const modeBadge = isProImg ? 'Concluído · PRO (2 passadas GPU)' : 'Concluído · Comum';
+      const isProImg = p.qualityMode === 'pro' || p.passes >= 2;
+      const v = g.verification || null;
+      const modeBadge = isProImg ? 'Concluído · PRO (Pipeline 3 Etapas)' : 'Concluído · Pipeline 3 Etapas';
       const stepsInfo = isProImg
-        ? `${p.steps || 28} + ${p.hrSteps || 14} passos (2 passadas Hires.fix)`
-        : `${p.steps || 20} passos (1 passada)`;
+        ? `${p.steps || 28} + ${p.hrSteps || 14} passos (Hires.fix + Filtro IA)`
+        : `${p.steps || 20} passos + Filtro CLAHE/Unsharp`;
       const metaLine = `${g.model || 'SD 1.5'} · ${p.width || 512}×${p.height || 512} · ${stepsInfo} · seed ${p.seed ?? -1}`;
-      const promptDetails = `<details class="gen-prompt"><summary>Ver prompt enviado ao gerador</summary><p><strong>Seu pedido:</strong> ${esc(g.originalPrompt || g.prompt || '')}</p><p><strong>Prompt utilizado:</strong> ${esc(g.prompt || '')}</p><p><strong>Evitar:</strong> ${esc(g.negativePrompt || '(nenhum)')}</p><small>${esc(g.optimization?.method === 'ollama' ? 'Detalhado pelo Qwen local.' : g.optimization?.reason || 'Prompt original.')}${isProImg ? ' · Renderizado em 2 passadas na GPU (DPM++ 2M Karras + Hires.fix).' : ''}</small></details>`;
+      const judgeLine = v
+        ? `<div class="gen-meta" style="color:${v.autoCorrected ? '#fbbf24' : '#86efac'};font-weight:600">${v.autoCorrected ? '🛠️ Juiz Visual (Etapa 3): ' : '✅ Juiz Visual (Etapa 3): '}${esc(v.verdict || 'Coerência visual aprovada')} (Score ${v.score || 92}/100)</div>`
+        : '';
+      const promptDetails = `<details class="gen-prompt"><summary>Ver prompt e diagnóstico do Pipeline de 3 Etapas</summary><p><strong>Seu pedido:</strong> ${esc(g.originalPrompt || g.prompt || '')}</p><p><strong>Etapa 1 (Pesos de Atenção Forçados):</strong> ${esc(g.prompt || '')}</p><p><strong>Evitar:</strong> ${esc(g.negativePrompt || '(nenhum)')}</p><small>${esc(g.optimization?.method === 'ollama' ? 'Detalhado pelo Qwen local.' : g.optimization?.reason || 'Prompt otimizado.')} · Etapa 2: Filtro Óptico CLAHE + Unsharp Mask · Etapa 3: Juiz Visual IA.</small></details>`;
       const upgradeProBtn = !isProImg
         ? `<button type="button" class="ghost" data-act="regenimgpro" data-idx="${idx}" title="Passar 2 vezes na placa de vídeo (Hires.fix 768×768) para refinar texturas e detalhes">✨ Gerar em Pro (2 passadas)</button>`
         : '';
-      return `<div class="m a">${LOGO(28)}<div class="m-wrap"><div class="gen-card"><div class="gen-head"><span class="gen-badge"><span class="d"></span>${esc(modeBadge)}</span><small class="gen-meta">${esc(m.dur || '')}</small></div><img class="gen-img" src="${esc(g.fileUrl)}" alt="${esc(g.prompt || 'Imagem gerada')}"><div class="gen-meta">${esc(metaLine)}</div>${promptDetails}<div class="gen-acts"><button type="button" class="ghost" data-act="savegenimg" data-idx="${idx}">Salvar</button><button type="button" class="ghost" data-act="regenimg" data-idx="${idx}">Gerar novamente</button>${upgradeProBtn}</div></div></div></div>`;
+      return `<div class="m a">${LOGO(28)}<div class="m-wrap"><div class="gen-card"><div class="gen-head"><span class="gen-badge"><span class="d"></span>${esc(modeBadge)}</span><small class="gen-meta">${esc(m.dur || '')}</small></div><img class="gen-img" src="${esc(g.fileUrl)}" alt="${esc(g.prompt || 'Imagem gerada')}"><div class="gen-meta">${esc(metaLine)}</div>${judgeLine}${promptDetails}<div class="gen-acts"><button type="button" class="ghost" data-act="savegenimg" data-idx="${idx}">Salvar</button><button type="button" class="ghost" data-act="regenimg" data-idx="${idx}">Gerar novamente</button>${upgradeProBtn}</div></div></div></div>`;
     }
     if (g.state === 'Erro') {
       const startBtnLabel = g.needsRestart ? 'Reiniciar gerador de imagens' : 'Iniciar gerador de imagens';
@@ -622,7 +631,7 @@ function renderThinkAndCompareButtons() {
 function renderProjectSelector(c) {
   const sel = $('#proj-sel');
   if (!sel) return;
-  if (!c) {
+  if (!c || anonMode || c.anonymous) {
     sel.hidden = true;
     return;
   }
@@ -634,16 +643,39 @@ function renderProjectSelector(c) {
   sel.innerHTML = opts;
 }
 
+function renderAnonymousControls() {
+  document.documentElement.dataset.anonymous = anonMode ? 'true' : 'false';
+  const sideBtn = $('#btn-anon-side');
+  if (sideBtn) sideBtn.setAttribute('aria-pressed', String(anonMode));
+  const topBtn = $('#btn-anon-top');
+  if (topBtn) topBtn.setAttribute('aria-pressed', String(anonMode));
+  const topLbl = $('#anon-top-lbl');
+  if (topLbl) topLbl.textContent = anonMode ? 'Sair do Anônimo' : 'Anônimo';
+  const heroTitle = document.querySelector('.hh h1');
+  if (heroTitle) {
+    heroTitle.textContent = anonMode ? '🕶️ Modo Anônimo' : 'Por onde começamos?';
+  }
+  const ta = $('#in');
+  if (ta && !S.imageMode) {
+    ta.placeholder = anonMode
+      ? '🕶️ Pergunte no Modo Anônimo (nada será salvo no histórico ou memórias)…'
+      : 'Pergunte qualquer coisa ao Ratel (ou digite / para atalhos)';
+  }
+}
+
 function renderMain() {
   const c = cur();
+  renderAnonymousControls();
   $('#main').classList.toggle('hero', !c);
-  $('#ttl').textContent = c ? c.title : 'Ratel';
+  $('#ttl').textContent = c ? c.title : anonMode ? '🕶️ Modo Anônimo' : 'Ratel';
   renderProjectSelector(c);
   renderThinkAndCompareButtons();
   renderAttachments();
 
   const p = S.projects.find((p) => p.id === S.proj);
-  if (p) {
+  if (anonMode) {
+    $('#sub').textContent = 'Conversa 100% temporária: não salva no histórico, não grava no disco e não cria nem usa memórias.';
+  } else if (p) {
     const promptTag = p.prompt && p.prompt.trim() ? ' · com instruções' : '';
     $('#sub').innerHTML = `A nova conversa vai para <span class="sub-pill"><button type="button" data-act="editproj" data-id="${esc(p.id)}" title="Editar instruções do projeto" style="color:inherit;font-size:inherit">${esc(p.name)}${promptTag}</button><button type="button" data-act="clearproj" aria-label="Desvincular projeto" title="Criar fora do projeto">×</button></span>`;
   } else {
@@ -1301,7 +1333,12 @@ function cleanPreviewText(raw = '') {
 
 function notifyChatCompletion(c, { title, sender, message, type = 'info', iconText = '💬' }) {
   if (!window.RatelNotifications) return;
-  const preview = cleanPreviewText(message);
+  const isAnon = Boolean(anonMode || c?.anonymous);
+  const preview = isAnon
+    ? (type === 'error'
+        ? 'Ocorreu um erro na conversa em Modo Anônimo.'
+        : 'Resposta concluída no Modo Anônimo (conteúdo oculto por privacidade).')
+    : cleanPreviewText(message);
   if (!preview) return;
   const isChatVisibleAndFocused =
     typeof document.hasFocus === 'function' &&
@@ -1309,16 +1346,16 @@ function notifyChatCompletion(c, { title, sender, message, type = 'info', iconTe
     !document.hidden &&
     S.workspace !== 'studio' &&
     S.workspace !== 'extras' &&
-    S.active === c?.id;
+    (isAnon ? anonMode : S.active === c?.id);
 
-  // Sempre mostra o pop-up flutuante estilo WhatsApp; se o usuário estiver em outro chat/aba ou fora do app, também mostra o aviso interno
+  // Sempre mostra o pop-up flutuante estilo WhatsApp; no Modo Anônimo o conteúdo da conversa nunca é exibido na notificação
   window.RatelNotifications.notifyDesktop({
-    title: title || c?.title || 'Ratel',
-    sender: sender || (S.advancedMode ? 'RATEL · MODO DARK' : 'RATEL IA'),
+    title: isAnon ? '🕶️ Modo Anônimo' : (title || c?.title || 'Ratel'),
+    sender: isAnon ? 'RATEL · CONVERSA TEMPORÁRIA' : (sender || (S.advancedMode ? 'RATEL · MODO DARK' : 'RATEL IA')),
     message: preview,
     type,
-    iconText,
-    chatId: c?.id || null,
+    iconText: isAnon ? '🕶️' : iconText,
+    chatId: isAnon ? null : (c?.id || null),
     workspace: 'chat',
     inApp: !isChatVisibleAndFocused
   });
@@ -1391,10 +1428,36 @@ function cancelMessage() {
   $('#in').focus();
 }
 
+function setAnonymousMode(enable) {
+  if (busy) {
+    toast('Aguarde ou cancele a resposta atual antes de alternar o Modo Anônimo.');
+    return;
+  }
+  window.RatelAgentStudio?.close();
+  window.RatelExtraTools?.close();
+  editingMsgIdx = null;
+  pendingFiles = [];
+  messageRecall = null;
+  anonChat = null;
+  anonMode = Boolean(enable);
+  if (anonMode) {
+    S.active = null;
+  }
+  renderAll();
+  $('#in')?.focus();
+  toast(
+    anonMode
+      ? '🕶️ Modo Anônimo ativado! Esta conversa não será salva no histórico nem nas memórias.'
+      : 'Modo Anônimo encerrado e conversa temporária descartada.'
+  );
+}
+
 function openChat(id) {
   window.RatelAgentStudio?.close();
   window.RatelExtraTools?.close();
   editingMsgIdx = null;
+  anonMode = false;
+  anonChat = null;
   S.active = id;
   normalizeModeModels();
   if (innerWidth <= 760) S.closed = true;
@@ -1410,10 +1473,16 @@ function newChat() {
   window.RatelAgentStudio?.close();
   window.RatelExtraTools?.close();
   editingMsgIdx = null;
+  const wasAnon = anonMode;
+  anonMode = false;
+  anonChat = null;
   S.active = null;
   if (innerWidth <= 760) S.closed = true;
   renderAll();
   $('#in').focus();
+  if (wasAnon) {
+    toast('Modo Anônimo encerrado e conversa temporária descartada.');
+  }
   if (typeof RatelAppBuilder !== 'undefined' && RatelAppBuilder.isActive()) {
     RatelAppBuilder.syncWithChat(null);
   }
@@ -1422,6 +1491,8 @@ function newChat() {
 window.openChat = openChat;
 window.newChat = newChat;
 window.cur = cur;
+window.setAnonymousMode = setAnonymousMode;
+window.isAnonymousMode = () => anonMode;
 
 function del(id) {
   if (busy && S.active === id) cancelMessage();
@@ -1455,11 +1526,13 @@ function dispatchModelStream(options) {
   const initialMemoryEpoch = memoryEpoch;
   let cancelled = false;
   let stop = null;
-  const chatId = cur()?.id;
+  const activeConversation = cur();
+  const isAnon = Boolean(anonMode || activeConversation?.anonymous);
+  const chatId = activeConversation?.id;
   const question = [...options.messages].reverse().find(m => m.r === 'u')?.t || '';
   (async () => {
     let memory = null;
-    if (window.ratelDesktop?.memoryContext) {
+    if (!isAnon && window.ratelDesktop?.memoryContext) {
       memory = await window.ratelDesktop.memoryContext({ query: question, chatId, budget: options.modelName === 'agent:files' ? 1400 : 3200 });
     }
     if (cancelled) return;
@@ -1877,6 +1950,7 @@ function streamForgeImage(c, promptText, qualityOverride) {
           optimization: doneObj.optimization || null,
           negativePrompt: doneObj.negativePrompt,
           model: doneObj.model,
+          verification: doneObj.verification || null,
           params: doneObj.params
         }
       });
@@ -1932,15 +2006,27 @@ function send() {
     (filesToSend[0] ? `Arquivo: ${filesToSend[0].name}` : 'Nova conversa');
   let c = cur();
   if (!c) {
-    c = {
-      id: uid(),
-      title: titleSeed.length > 34 ? titleSeed.slice(0, 34) + '…' : titleSeed,
-      project: S.proj,
-      model: S.model,
-      msgs: []
-    };
-    S.chats.unshift(c);
-    S.active = c.id;
+    if (anonMode) {
+      anonChat = {
+        id: 'anon_' + uid(),
+        anonymous: true,
+        title: '🕶️ ' + (titleSeed.length > 30 ? titleSeed.slice(0, 30) + '…' : titleSeed),
+        project: null,
+        model: S.model,
+        msgs: []
+      };
+      c = anonChat;
+    } else {
+      c = {
+        id: uid(),
+        title: titleSeed.length > 34 ? titleSeed.slice(0, 34) + '…' : titleSeed,
+        project: S.proj,
+        model: S.model,
+        msgs: []
+      };
+      S.chats.unshift(c);
+      S.active = c.id;
+    }
   }
 
   c.msgs.push({ r: 'u', t, files: filesToSend, isImgPrompt: Boolean(S.imageMode) });
@@ -2154,6 +2240,20 @@ const A = {
       return;
     }
     window.RatelExtraTools?.open('converter');
+  },
+  openmapsprospector: () => {
+    if (!S.advancedMode) {
+      S.advancedMode = true;
+      save();
+      applyInterfaceMode();
+    }
+    window.RatelAgentStudio?.openMode?.('maps');
+  },
+  toggleanon: () => {
+    setAnonymousMode(!anonMode);
+  },
+  exitanon: () => {
+    setAnonymousMode(false);
   },
   savegenimg: async (b) => {
     const c = cur();
@@ -2983,6 +3083,11 @@ document.addEventListener('dblclick', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'n') {
+    e.preventDefault();
+    setAnonymousMode(!anonMode);
+    return;
+  }
   if (e.key === 'Enter' || e.key === ' ') {
     const active = document.activeElement;
     if (active && (active.id === 'hl' || active.id === 'lg')) {

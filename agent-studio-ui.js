@@ -310,7 +310,525 @@
   el('as-ledger-form').addEventListener('submit',async event=>{
     event.preventDefault();try {await action('studioLedger',{type:el('as-ledger-type').value,value:el('as-ledger-value').value,note:el('as-ledger-note').value});el('as-ledger-value').value='';el('as-ledger-note').value='';}catch(err){notice(err.message);}
   });
-  window.RatelAgentStudio={syncMode,close,updateModels};
+
+  // ============================================================================
+  // VARIAÇÃO 2 DO AGENTE: Prospector Google Maps (Possíveis Clientes + Verificador de Sites)
+  // ============================================================================
+  let studioMode = 'mission'; // 'mission' | 'maps'
+  let mpState = {
+    status: 'idle',
+    progressLabel: 'Pronto para buscar possíveis clientes no Google Maps',
+    lastSearch: {
+      niche: 'Clínicas Odontológicas',
+      region: 'São Paulo, SP',
+      targetCount: 15,
+      verifyHttp: true
+    },
+    leads: [],
+    stats: { total: 0, noWebsite: 0, socialOnly: 0, hasWebsite: 0, selected: 0 }
+  };
+  let mpFilter = 'all';
+  let mpLoaded = false;
+
+  const LEAD_STAGES = {
+    new: 'Novo na lista',
+    to_contact: '⭐ Para Contatar',
+    contacted: '💬 Contatado',
+    negotiating: '🤝 Em Negociação',
+    won: '✅ Cliente Fechado',
+    dismissed: '✕ Descartado'
+  };
+
+  function switchStudioMode(mode = 'mission') {
+    studioMode = mode === 'maps' ? 'maps' : 'mission';
+    const viewMission = el('as-view-mission');
+    const viewMaps = el('as-view-maps');
+    const tabMission = el('as-tab-mission');
+    const tabMaps = el('as-tab-maps');
+
+    if (viewMission) viewMission.hidden = studioMode !== 'mission';
+    if (viewMaps) viewMaps.hidden = studioMode !== 'maps';
+    if (tabMission) {
+      tabMission.classList.toggle('on', studioMode === 'mission');
+      tabMission.setAttribute('aria-selected', String(studioMode === 'mission'));
+    }
+    if (tabMaps) {
+      tabMaps.classList.toggle('on', studioMode === 'maps');
+      tabMaps.setAttribute('aria-selected', String(studioMode === 'maps'));
+    }
+
+    if (studioMode === 'maps' && !mpLoaded) {
+      loadMapsProspector();
+    }
+  }
+
+  function openMode(mode = 'mission') {
+    if (typeof S !== 'undefined') {
+      if (!S.advancedMode) S.advancedMode = true;
+      S.workspace = 'studio';
+      if (typeof save === 'function') save();
+    }
+    syncMode();
+    switchStudioMode(mode);
+  }
+
+  async function loadMapsProspector() {
+    if (!api?.mapsProspectorLoad) return;
+    try {
+      const snap = await api.mapsProspectorLoad();
+      if (snap && !snap.error) {
+        mpLoaded = true;
+        receiveMapsState(snap, true);
+      }
+    } catch (err) {
+      notice(err.message);
+    }
+  }
+
+  function receiveMapsState(next, initial = false) {
+    if (!next || next.error) {
+      if (next?.error) notice(next.error);
+      return;
+    }
+    const prevCount = mpState.leads?.length || 0;
+    const prevStatus = mpState.status;
+    mpState = next;
+
+    if (initial && next.lastSearch) {
+      if (el('mp-niche') && next.lastSearch.niche) el('mp-niche').value = next.lastSearch.niche;
+      if (el('mp-region') && next.lastSearch.region) el('mp-region').value = next.lastSearch.region;
+      if (el('mp-target-count') && next.lastSearch.targetCount) {
+        el('mp-target-count').value = String(next.lastSearch.targetCount);
+      }
+      if (el('mp-verify-http') && typeof next.lastSearch.verifyHttp === 'boolean') {
+        el('mp-verify-http').checked = next.lastSearch.verifyHttp;
+      }
+    }
+
+    renderMapsProspector();
+
+    if (!initial && prevStatus === 'running' && next.status === 'completed' && window.RatelNotifications?.notifyDesktop) {
+      const st = next.stats || {};
+      window.RatelNotifications.notifyDesktop({
+        title: '📍 Prospecção Google Maps concluída!',
+        sender: 'AGENTE PROSPECTOR RATEL',
+        message: `${st.total || 0} clientes na lista (${st.noWebsite || 0} sem site · ${st.socialOnly || 0} só rede social · ${st.hasWebsite || 0} com site ativo).`,
+        type: 'success',
+        iconText: '📍',
+        workspace: 'studio'
+      });
+    } else if (!initial && (next.leads?.length || 0) > prevCount) {
+      el('studio-nav-dot')?.classList.toggle('active', next.status === 'running');
+    }
+  }
+
+  function renderMapsProspector() {
+    if (!el('as-view-maps')) return;
+    const isRunning = mpState.status === 'running';
+    const st = mpState.stats || { total: 0, noWebsite: 0, socialOnly: 0, hasWebsite: 0, selected: 0 };
+
+    if (el('mp-stat-total')) el('mp-stat-total').textContent = String(st.total || 0);
+    if (el('mp-stat-nosite')) el('mp-stat-nosite').textContent = String(st.noWebsite || 0);
+    if (el('mp-stat-social')) el('mp-stat-social').textContent = String(st.socialOnly || 0);
+    if (el('mp-stat-hassite')) el('mp-stat-hassite').textContent = String(st.hasWebsite || 0);
+    if (el('mp-stat-selected')) el('mp-stat-selected').textContent = String(st.selected || 0);
+
+    const statusBadge = el('mp-status-badge');
+    if (statusBadge) {
+      const statusMap = {
+        idle: 'Pronto para prospectar',
+        running: 'Buscando & verificando sites…',
+        paused: 'Busca pausada',
+        completed: 'Lista verificada',
+        error: 'Atenção na busca'
+      };
+      statusBadge.textContent = statusMap[mpState.status] || mpState.status;
+      statusBadge.dataset.active = String(isRunning);
+    }
+
+    const banner = el('mp-progress-banner');
+    if (banner) banner.dataset.running = String(isRunning);
+    if (el('mp-progress-text')) {
+      el('mp-progress-text').textContent = mpState.progressLabel || 'Pronto para buscar possíveis clientes no Google Maps';
+    }
+
+    if (el('mp-start-btn')) {
+      el('mp-start-btn').disabled = isRunning;
+      el('mp-start-btn').textContent = isRunning
+        ? '⏳ Buscando no Google Maps e Verificando Sites…'
+        : '📍 Buscar no Google Maps & Verificar Sites';
+    }
+    if (el('mp-pause-btn')) el('mp-pause-btn').disabled = !isRunning;
+
+    renderMapsLeadsList();
+  }
+
+  function renderMapsLeadsList() {
+    const listEl = el('mp-leads-list');
+    if (!listEl) return;
+    const query = (el('mp-query-input')?.value || '').trim().toLowerCase();
+
+    const filtered = (mpState.leads || []).filter((lead) => {
+      if (mpFilter === 'no_website' && lead.websiteStatus !== 'no_website') return false;
+      if (mpFilter === 'social_only' && lead.websiteStatus !== 'social_only') return false;
+      if (mpFilter === 'has_website' && lead.websiteStatus !== 'has_website') return false;
+      if (mpFilter === 'selected' && !['to_contact', 'contacted', 'negotiating', 'won'].includes(lead.stage)) {
+        return false;
+      }
+      if (mpFilter === 'all' && lead.stage === 'dismissed') return false;
+      if (query) {
+        const hay = `${lead.name} ${lead.category} ${lead.address} ${lead.phone} ${lead.websiteUrl} ${lead.websiteStatusLabel}`.toLowerCase();
+        if (!hay.includes(query)) return false;
+      }
+      return true;
+    });
+
+    listEl.replaceChildren();
+
+    if (!filtered.length) {
+      const empty = document.createElement('div');
+      empty.className = 'as-empty';
+      empty.innerHTML = (mpState.leads || []).length
+        ? 'Nenhum cliente corresponde ao filtro selecionado.'
+        : 'Escolha o nicho e a cidade acima e clique em <strong>📍 Buscar no Google Maps &amp; Verificar Sites</strong> para montar sua lista de possíveis clientes.';
+      listEl.append(empty);
+      return;
+    }
+
+    for (const lead of filtered) {
+      const card = document.createElement('article');
+      card.className = 'mp-lead-card';
+      card.dataset.siteStatus = lead.websiteStatus || 'no_website';
+
+      // Cabeçalho do Card: Nome, Nicho, Avaliação e Badge do Site
+      const top = document.createElement('div');
+      top.className = 'mp-lead-top';
+
+      const titleGroup = document.createElement('div');
+      titleGroup.className = 'mp-lead-title-group';
+
+      const h4 = document.createElement('h4');
+      const nameSpan = document.createElement('span');
+      nameSpan.textContent = lead.name;
+      h4.append(nameSpan);
+
+      if (lead.category) {
+        const nicheBadge = document.createElement('span');
+        nicheBadge.className = 'mp-lead-niche';
+        nicheBadge.textContent = lead.category;
+        h4.append(nicheBadge);
+      }
+
+      if (lead.rating) {
+        const ratingSpan = document.createElement('span');
+        ratingSpan.className = 'mp-lead-rating';
+        ratingSpan.textContent = `⭐ ${lead.rating}${lead.reviewsCount ? ` (${lead.reviewsCount} avaliações)` : ''}`;
+        h4.append(ratingSpan);
+      }
+
+      titleGroup.append(h4);
+
+      const siteBadge = document.createElement('span');
+      siteBadge.className = `mp-site-badge ${lead.websiteStatus || 'no_website'}`;
+      const icon =
+        lead.websiteStatus === 'no_website'
+          ? '🔴'
+          : lead.websiteStatus === 'social_only'
+            ? '🟡'
+            : '🟢';
+      siteBadge.textContent = `${icon} ${lead.websiteStatusLabel || 'Sem site próprio'}`;
+
+      top.append(titleGroup, siteBadge);
+      card.append(top);
+
+      // Grade de dados do cliente (Telefone/WhatsApp, Site/Link, Endereço)
+      const details = document.createElement('div');
+      details.className = 'mp-lead-details';
+
+      // Coluna 1: Telefone / WhatsApp
+      const phoneBox = document.createElement('div');
+      phoneBox.className = 'mp-lead-detail-item';
+      const phoneLbl = document.createElement('span');
+      phoneLbl.textContent = '📞 Telefone / WhatsApp';
+      const phoneVal = document.createElement('strong');
+      phoneVal.textContent = lead.phone || 'Não informado na ficha';
+      phoneBox.append(phoneLbl, phoneVal);
+
+      // Coluna 2: Site / Rede Social Verificada
+      const siteBox = document.createElement('div');
+      siteBox.className = 'mp-lead-detail-item';
+      const siteLbl = document.createElement('span');
+      siteLbl.textContent = '🌐 Verificação de Site';
+      if (lead.websiteUrl) {
+        const siteLink = document.createElement('a');
+        siteLink.href = lead.websiteUrl;
+        siteLink.textContent = lead.domain || lead.websiteUrl;
+        siteLink.title = lead.siteTitle ? `${lead.siteTitle} (${lead.websiteUrl})` : lead.websiteUrl;
+        siteLink.onclick = (e) => {
+          e.preventDefault();
+          api?.openExternal?.(lead.websiteUrl);
+        };
+        siteBox.append(siteLbl, siteLink);
+      } else {
+        const noSiteStrong = document.createElement('strong');
+        noSiteStrong.style.color = '#ff8c9b';
+        noSiteStrong.textContent = 'Nenhum site cadastrado (Oportunidade)';
+        siteBox.append(siteLbl, noSiteStrong);
+      }
+
+      // Coluna 3: Endereço & Cidade
+      const addrBox = document.createElement('div');
+      addrBox.className = 'mp-lead-detail-item';
+      const addrLbl = document.createElement('span');
+      addrLbl.textContent = '📍 Endereço / Localização';
+      const addrVal = document.createElement('strong');
+      addrVal.textContent = lead.address || lead.region || '—';
+      addrBox.append(addrLbl, addrVal);
+
+      details.append(phoneBox, siteBox, addrBox);
+      card.append(details);
+
+      // Se houver mensagem de abordagem / observação gerada pela IA
+      if (lead.notes) {
+        const pitchBox = document.createElement('div');
+        pitchBox.className = 'mp-lead-pitch';
+        pitchBox.textContent = `💬 Abordagem sugerida:\n${lead.notes}`;
+        card.append(pitchBox);
+      }
+
+      // Rodapé de ações do cliente
+      const footer = document.createElement('div');
+      footer.className = 'mp-lead-footer';
+
+      const actions = document.createElement('div');
+      actions.className = 'mp-lead-actions';
+
+      const mapsBtn = document.createElement('button');
+      mapsBtn.type = 'button';
+      mapsBtn.className = 'ghost';
+      mapsBtn.textContent = '🗺️ Ver no Maps';
+      mapsBtn.onclick = () => api?.openExternal?.(lead.mapsUrl);
+      actions.append(mapsBtn);
+
+      if (lead.whatsappUrl) {
+        const waBtn = document.createElement('button');
+        waBtn.type = 'button';
+        waBtn.className = 'ghost';
+        waBtn.textContent = '💬 Abrir WhatsApp';
+        waBtn.onclick = () => {
+          const url = lead.notes
+            ? `${lead.whatsappUrl}?text=${encodeURIComponent(lead.notes)}`
+            : lead.whatsappUrl;
+          api?.openExternal?.(url);
+        };
+        actions.append(waBtn);
+      }
+
+      if (lead.phone) {
+        const copyPhoneBtn = document.createElement('button');
+        copyPhoneBtn.type = 'button';
+        copyPhoneBtn.className = 'ghost';
+        copyPhoneBtn.textContent = '📋 Copiar Telefone';
+        copyPhoneBtn.onclick = async () => {
+          await navigator.clipboard?.writeText(lead.phone);
+          notice(`Telefone de ${lead.name} copiado!`);
+        };
+        actions.append(copyPhoneBtn);
+      }
+
+      const pitchBtn = document.createElement('button');
+      pitchBtn.type = 'button';
+      pitchBtn.className = 'ghost';
+      pitchBtn.textContent = lead.notes ? '✨ Recriar Abordagem IA' : '✨ Gerar Abordagem IA';
+      pitchBtn.onclick = async () => {
+        pitchBtn.disabled = true;
+        pitchBtn.textContent = '⏳ Gerando abordagem…';
+        try {
+          const serviceOffer = el('mp-service-offer')?.value || 'Criação de sites profissionais';
+          const res = await api.mapsProspectorPitch({ id: lead.id, serviceOffer });
+          if (res?.snapshot) receiveMapsState(res.snapshot);
+          if (res?.pitch) {
+            await navigator.clipboard?.writeText(res.pitch).catch(() => {});
+            notice(`Mensagem de abordagem gerada e copiada para ${lead.name}!`);
+          }
+        } catch (err) {
+          notice(err.message);
+        } finally {
+          pitchBtn.disabled = false;
+        }
+      };
+      actions.append(pitchBtn);
+
+      if (lead.notes) {
+        const copyPitchBtn = document.createElement('button');
+        copyPitchBtn.type = 'button';
+        copyPitchBtn.className = 'ghost';
+        copyPitchBtn.textContent = '📋 Copiar Abordagem';
+        copyPitchBtn.onclick = async () => {
+          await navigator.clipboard?.writeText(lead.notes);
+          notice('Mensagem de abordagem copiada para a área de transferência!');
+        };
+        actions.append(copyPitchBtn);
+      }
+
+      const verifyBtn = document.createElement('button');
+      verifyBtn.type = 'button';
+      verifyBtn.className = 'ghost';
+      verifyBtn.textContent = '🔄 Reverificar Site';
+      verifyBtn.onclick = async () => {
+        verifyBtn.disabled = true;
+        verifyBtn.textContent = '⏳ Verificando…';
+        try {
+          const snap = await api.mapsProspectorVerifySite(lead.id);
+          receiveMapsState(snap);
+          notice(`Site de ${lead.name} verificado!`);
+        } finally {
+          verifyBtn.disabled = false;
+        }
+      };
+      actions.append(verifyBtn);
+
+      // Seletor de Etapa + Excluir
+      const rightControls = document.createElement('div');
+      rightControls.className = 'mp-lead-actions';
+
+      const stageSelect = document.createElement('select');
+      stageSelect.setAttribute('aria-label', `Etapa de ${lead.name}`);
+      for (const [val, lbl] of Object.entries(LEAD_STAGES)) {
+        const opt = document.createElement('option');
+        opt.value = val;
+        opt.textContent = lbl;
+        stageSelect.append(opt);
+      }
+      stageSelect.value = lead.stage || 'new';
+      stageSelect.onchange = async () => {
+        const snap = await api.mapsProspectorUpdateLead({ id: lead.id, stage: stageSelect.value });
+        receiveMapsState(snap);
+      };
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'ghost et-discard-btn';
+      delBtn.textContent = '✕';
+      delBtn.title = 'Remover cliente da lista';
+      delBtn.onclick = async () => {
+        const snap = await api.mapsProspectorDeleteLead(lead.id);
+        receiveMapsState(snap);
+      };
+
+      rightControls.append(stageSelect, delBtn);
+      footer.append(actions, rightControls);
+      card.append(footer);
+      listEl.append(card);
+    }
+  }
+
+  document.addEventListener('click', (e) => {
+    const modeTab = e.target.closest('[data-studio-mode]');
+    if (modeTab) {
+      switchStudioMode(modeTab.dataset.studioMode);
+      return;
+    }
+    const filterPill = e.target.closest('[data-mp-filter]');
+    if (filterPill) {
+      mpFilter = filterPill.dataset.mpFilter || 'all';
+      document.querySelectorAll('[data-mp-filter]').forEach((btn) => {
+        btn.classList.toggle('on', btn === filterPill);
+      });
+      renderMapsLeadsList();
+    }
+  });
+
+  el('mp-search-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!api?.mapsProspectorStart) return;
+    const payload = {
+      niche: el('mp-niche')?.value || '',
+      region: el('mp-region')?.value || '',
+      targetCount: Number(el('mp-target-count')?.value || 15),
+      verifyHttp: Boolean(el('mp-verify-http')?.checked),
+      model: el('as-model')?.value || 'qwen3.5:4b'
+    };
+    const res = await api.mapsProspectorStart(payload);
+    receiveMapsState(res);
+  });
+
+  el('mp-pause-btn')?.addEventListener('click', async () => {
+    if (!api?.mapsProspectorPause) return;
+    const res = await api.mapsProspectorPause();
+    receiveMapsState(res);
+  });
+
+  el('mp-open-maps-btn')?.addEventListener('click', () => {
+    api?.mapsProspectorOpenMaps?.({
+      niche: el('mp-niche')?.value || 'Empresas',
+      region: el('mp-region')?.value || 'Brasil'
+    });
+  });
+
+  el('mp-toggle-manual-btn')?.addEventListener('click', () => {
+    const form = el('mp-manual-form');
+    if (form) {
+      form.hidden = !form.hidden;
+      if (!form.hidden) el('mp-man-name')?.focus();
+    }
+  });
+
+  el('mp-man-cancel-btn')?.addEventListener('click', () => {
+    const form = el('mp-manual-form');
+    if (form) form.hidden = true;
+  });
+
+  el('mp-manual-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!api?.mapsProspectorAddManual) return;
+    const res = await api.mapsProspectorAddManual({
+      name: el('mp-man-name')?.value || '',
+      category: el('mp-man-category')?.value || el('mp-niche')?.value || '',
+      phone: el('mp-man-phone')?.value || '',
+      websiteUrl: el('mp-man-website')?.value || '',
+      address: el('mp-man-address')?.value || el('mp-region')?.value || '',
+      region: el('mp-region')?.value || ''
+    });
+    if (res && !res.error) {
+      receiveMapsState(res);
+      if (el('mp-man-name')) el('mp-man-name').value = '';
+      if (el('mp-man-phone')) el('mp-man-phone').value = '';
+      if (el('mp-man-website')) el('mp-man-website').value = '';
+      if (el('mp-man-address')) el('mp-man-address').value = '';
+      if (el('mp-manual-form')) el('mp-manual-form').hidden = true;
+      notice('Cliente adicionado à lista e site classificado!');
+    } else if (res?.error) {
+      notice(res.error);
+    }
+  });
+
+  el('mp-query-input')?.addEventListener('input', () => renderMapsLeadsList());
+
+  async function handleMapsExport(format) {
+    if (!api?.mapsProspectorExport) return;
+    const res = await api.mapsProspectorExport({ format, filter: mpFilter });
+    if (res?.ok && res.filePath) {
+      notice(`Lista de clientes exportada com sucesso para ${res.filePath}!`);
+    } else if (res?.error) {
+      notice(res.error);
+    }
+  }
+
+  el('mp-export-xlsx-btn')?.addEventListener('click', () => handleMapsExport('xlsx'));
+  el('mp-export-csv-btn')?.addEventListener('click', () => handleMapsExport('csv'));
+  el('mp-export-md-btn')?.addEventListener('click', () => handleMapsExport('md'));
+
+  el('mp-clear-list-btn')?.addEventListener('click', async () => {
+    if (!api?.mapsProspectorClear) return;
+    const res = await api.mapsProspectorClear();
+    receiveMapsState(res);
+    notice('Lista de possíveis clientes limpa.');
+  });
+
+  api?.onMapsProspectorChanged?.((snap) => receiveMapsState(snap));
+
+  window.RatelAgentStudio={syncMode,close,updateModels,openMode,switchStudioMode};
   if(window.RatelVoice && typeof window.RatelVoice.onChange==='function'){
     window.RatelVoice.onChange(vState=>{
       const micBtn=el('as-mic-btn');

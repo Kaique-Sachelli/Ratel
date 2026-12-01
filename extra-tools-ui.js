@@ -37,6 +37,12 @@
   let optSeq = 0;
   let inspSeq = 0;
   let itemSeq = 0;
+  let videoImages = [];
+  let videoHistory = [];
+  let videoOutputDir = '';
+  let videoGenerating = false;
+  let videoSeq = 0;
+  let activeForgeDownloadId = null;
 
   function formatBytes(bytes) {
     const n = Number(bytes) || 0;
@@ -120,11 +126,15 @@
     });
     const sections = {
       converter: el('et-sec-converter'),
+      video: el('et-sec-video'),
       optimizer: el('et-sec-optimizer'),
       inspector: el('et-sec-inspector')
     };
     for (const [key, sec] of Object.entries(sections)) {
       if (sec) sec.hidden = key !== activeTab;
+    }
+    if (activeTab === 'video') {
+      loadForgeModelsCatalog();
     }
   }
 
@@ -605,6 +615,477 @@
     }
   }
 
+  function readVideoConfigFromDom() {
+    const engine = el('et-vid-engine')?.value || 'forge';
+    return {
+      aspectRatio: el('et-vid-aspect')?.value || '16:9',
+      resolution: el('et-vid-resolution')?.value || '720p',
+      fps: Number(el('et-vid-fps')?.value || 24),
+      durationSeconds: Number(el('et-vid-duration')?.value || 5),
+      outputFormat: el('et-vid-format')?.value || 'mp4',
+      cameraMotion: el('et-vid-motion')?.value || 'kenburns_zoom_in',
+      visualStyle: el('et-vid-style')?.value || 'cinematic',
+      engine,
+      generateForgeKeyframes: engine !== 'native',
+      forgeHost: el('et-vid-host')?.value?.trim() || 'http://127.0.0.1:7860',
+      outputDir: videoOutputDir || '',
+      showSubtitles: el('et-vid-subtitles') ? Boolean(el('et-vid-subtitles').checked) : false
+    };
+  }
+
+  function applyVideoConfigToDom(cfg = {}) {
+    if (el('et-vid-aspect') && cfg.aspectRatio) el('et-vid-aspect').value = cfg.aspectRatio;
+    if (el('et-vid-resolution') && cfg.resolution) el('et-vid-resolution').value = cfg.resolution;
+    if (el('et-vid-fps') && cfg.fps) el('et-vid-fps').value = String(cfg.fps);
+    if (el('et-vid-duration') && cfg.durationSeconds) {
+      el('et-vid-duration').value = String(cfg.durationSeconds);
+      if (el('et-vid-duration-lbl')) el('et-vid-duration-lbl').textContent = `${cfg.durationSeconds} s`;
+    }
+    if (el('et-vid-format') && cfg.outputFormat) el('et-vid-format').value = cfg.outputFormat;
+    if (el('et-vid-motion') && cfg.cameraMotion) el('et-vid-motion').value = cfg.cameraMotion;
+    if (el('et-vid-style') && cfg.visualStyle) el('et-vid-style').value = cfg.visualStyle;
+    if (el('et-vid-engine') && cfg.engine) el('et-vid-engine').value = cfg.engine;
+    if (el('et-vid-host') && cfg.forgeHost) el('et-vid-host').value = cfg.forgeHost;
+    if (el('et-vid-subtitles') && typeof cfg.showSubtitles === 'boolean') {
+      el('et-vid-subtitles').checked = cfg.showSubtitles;
+    }
+    if (typeof cfg.outputDir === 'string') {
+      videoOutputDir = cfg.outputDir;
+      if (el('et-vid-output-dir')) el('et-vid-output-dir').value = videoOutputDir;
+      if (el('et-vid-reset-dir-btn')) el('et-vid-reset-dir-btn').hidden = !videoOutputDir;
+    }
+    updateVideoSpecSummary();
+  }
+
+  function updateVideoSpecSummary() {
+    const cfg = readVideoConfigFromDom();
+    const pill = el('et-vid-spec-summary');
+    if (pill) {
+      pill.textContent = `${cfg.aspectRatio} · ${cfg.resolution} · ${cfg.fps} FPS · ${cfg.durationSeconds}s · ${cfg.outputFormat.toUpperCase()}`;
+    }
+    const durLbl = el('et-vid-duration-lbl');
+    if (durLbl) durLbl.textContent = `${cfg.durationSeconds} s`;
+  }
+
+  async function loadVideoConfig() {
+    if (!api?.videoGetConfig) return;
+    try {
+      const res = await api.videoGetConfig();
+      if (res?.ok && res.config) {
+        applyVideoConfigToDom(res.config);
+      }
+    } catch (_) {}
+  }
+
+  async function saveVideoConfig() {
+    const cfg = readVideoConfigFromDom();
+    if (api?.videoSaveConfig) {
+      await api.videoSaveConfig(cfg);
+    }
+    notify('Configuração de criação de vídeo salva com sucesso!', {
+      title: 'Configuração de Vídeo Salva',
+      tab: 'video'
+    });
+  }
+
+  async function handlePickVideoImages() {
+    if (!api?.videoPickImages) return;
+    const res = await api.videoPickImages();
+    if (res?.files?.length) {
+      videoImages = res.files;
+      const sumEl = el('et-vid-imgs-summary');
+      const clearBtn = el('et-vid-clear-imgs-btn');
+      if (sumEl) {
+        sumEl.textContent = `${videoImages.length} imagem(ns) selecionada(s): ${videoImages.map((f) => f.name).join(', ')}`;
+      }
+      if (clearBtn) clearBtn.hidden = false;
+    }
+  }
+
+  function clearVideoImages(silent = false) {
+    videoImages = [];
+    const sumEl = el('et-vid-imgs-summary');
+    const clearBtn = el('et-vid-clear-imgs-btn');
+    if (sumEl) {
+      sumEl.textContent = 'Nenhuma imagem anexada (usará geração visual automática / Forge IA).';
+    }
+    if (clearBtn) clearBtn.hidden = true;
+    if (!silent) notify('Imagens base do vídeo descartadas.', { tab: 'video' });
+  }
+
+  function discardVideoResult(silent = false) {
+    videoSeq++;
+    videoGenerating = false;
+    const genBtn = el('et-vid-generate-btn');
+    if (genBtn) {
+      genBtn.disabled = false;
+      genBtn.textContent = '🎬 Gerar Vídeo Agora';
+    }
+    const discardBtn = el('et-vid-discard-result-btn');
+    if (discardBtn) discardBtn.hidden = true;
+    const stage = el('et-vid-stage');
+    if (stage) {
+      stage.innerHTML = `
+        <div class="et-empty-state">
+          <span>🎞️</span>
+          <p>Configure os parâmetros ao lado, escreva o prompt acima e clique em <strong>Gerar Vídeo Agora</strong>.</p>
+        </div>
+      `;
+    }
+    if (!silent) notify('Vídeo descartado do palco.', { tab: 'video' });
+  }
+
+  function renderVideoHistory() {
+    const listEl = el('et-vid-history-list');
+    if (!listEl) return;
+    listEl.replaceChildren();
+
+    if (!videoHistory.length) {
+      const empty = document.createElement('div');
+      empty.className = 'et-empty-small';
+      empty.textContent = 'Os vídeos criados nesta sessão aparecerão aqui.';
+      listEl.append(empty);
+      return;
+    }
+
+    for (const v of videoHistory.slice(0, 20)) {
+      const card = document.createElement('div');
+      card.className = 'et-history-item';
+
+      const strong = document.createElement('strong');
+      strong.textContent = v.outputName;
+      strong.title = v.outputPath;
+
+      const small = document.createElement('small');
+      small.textContent = `${v.aspectRatio} · ${v.width}×${v.height} · ${v.fps} FPS · ${v.durationSeconds}s (${formatBytes(v.outputSize)})`;
+
+      const btns = document.createElement('div');
+      btns.className = 'et-history-btns';
+
+      const openBtn = document.createElement('button');
+      openBtn.type = 'button';
+      openBtn.className = 'ghost';
+      openBtn.textContent = 'Abrir vídeo';
+      openBtn.onclick = () => api?.converterOpenFile?.(v.outputPath);
+
+      const folderBtn = document.createElement('button');
+      folderBtn.type = 'button';
+      folderBtn.className = 'ghost';
+      folderBtn.textContent = 'Mostrar na pasta';
+      folderBtn.onclick = () => api?.converterRevealFile?.(v.outputPath);
+
+      btns.append(openBtn, folderBtn);
+      card.append(strong, small, btns);
+      listEl.append(card);
+    }
+  }
+
+  async function handleGenerateVideo() {
+    if (!api?.videoGenerate || videoGenerating) return;
+    const promptText = el('et-vid-prompt')?.value?.trim() || '';
+    if (!promptText && !videoImages.length) {
+      notify('Escreva um prompt/roteiro ou selecione imagens de referência para gerar o vídeo.', { tab: 'video' });
+      el('et-vid-prompt')?.focus();
+      return;
+    }
+
+    const cfg = readVideoConfigFromDom();
+    const currentSeq = ++videoSeq;
+    videoGenerating = true;
+
+    const genBtn = el('et-vid-generate-btn');
+    const discardBtn = el('et-vid-discard-result-btn');
+    const stage = el('et-vid-stage');
+
+    if (genBtn) {
+      genBtn.disabled = true;
+      genBtn.textContent = '⏳ Renderizando Vídeo…';
+    }
+    if (discardBtn) discardBtn.hidden = false;
+    if (stage) {
+      stage.innerHTML = `<div class="et-empty-state"><span>🎬</span><p id="et-vid-live-progress">Preparando motor de IA visual na GPU para gerar <strong>${cfg.aspectRatio} (${cfg.resolution} · ${cfg.fps} FPS · ${cfg.durationSeconds}s)</strong>…</p></div>`;
+    }
+
+    let unsubscribeStatus = null;
+    if (api?.onVideoStatus) {
+      unsubscribeStatus = api.onVideoStatus((st) => {
+        if (currentSeq !== videoSeq) return;
+        const progEl = el('et-vid-live-progress');
+        if (progEl && st?.detail) {
+          progEl.innerHTML = `<strong>Etapa ${st.step || 1}/4:</strong> ${st.detail}`;
+        }
+      });
+    }
+
+    try {
+      const res = await api.videoGenerate({
+        prompt: promptText,
+        imagePaths: videoImages.map((f) => f.path),
+        config: cfg
+      });
+
+      if (currentSeq !== videoSeq) return;
+
+      if (!res || !res.ok) {
+        throw new Error(res?.error || 'Falha ao gerar o vídeo.');
+      }
+
+      videoHistory.unshift(res);
+      renderVideoHistory();
+
+      if (stage) {
+        stage.innerHTML = '';
+
+        const playerBox = document.createElement('div');
+        playerBox.className = 'et-vid-player-box';
+
+        if (res.previewDataUrl) {
+          const previewImg = document.createElement('img');
+          previewImg.className = 'et-vid-player-media';
+          previewImg.src = res.previewDataUrl;
+          previewImg.alt = `Pré-visualização do vídeo ${res.outputName}`;
+          playerBox.append(previewImg);
+        }
+
+        const grid = document.createElement('div');
+        grid.className = 'et-meta-grid';
+        grid.style.width = '100%';
+        grid.innerHTML = `
+          <div class="et-meta-box"><span>Arquivo Gerado</span><strong>${res.outputName} (${formatBytes(res.outputSize)})</strong></div>
+          <div class="et-meta-box"><span>Resolução &amp; Proporção</span><strong>${res.width}×${res.height} (${res.aspectRatio} · ${res.resolution})</strong></div>
+          <div class="et-meta-box"><span>Quadros &amp; Duração</span><strong>${res.totalFrames} quadros · ${res.fps} FPS · ${res.durationSeconds}s</strong></div>
+          <div class="et-meta-box"><span>Tempo de Renderização</span><strong>${(res.durationMs / 1000).toFixed(1)} s · Motor ${res.engineUsed.toUpperCase()}</strong></div>
+        `;
+
+        const actions = document.createElement('div');
+        actions.className = 'et-history-btns';
+
+        const openBtn = document.createElement('button');
+        openBtn.type = 'button';
+        openBtn.className = 'as-primary';
+        openBtn.textContent = `▶ Abrir Vídeo (.${res.outputFormat.toUpperCase()})`;
+        openBtn.onclick = () => api.converterOpenFile(res.outputPath);
+
+        const revealBtn = document.createElement('button');
+        revealBtn.type = 'button';
+        revealBtn.className = 'ghost';
+        revealBtn.textContent = 'Mostrar na Pasta';
+        revealBtn.onclick = () => api.converterRevealFile(res.outputPath);
+
+        const inlineDiscard = document.createElement('button');
+        inlineDiscard.type = 'button';
+        inlineDiscard.className = 'ghost et-discard-btn';
+        inlineDiscard.textContent = '✕ Descartar vídeo';
+        inlineDiscard.onclick = () => discardVideoResult();
+
+        actions.append(openBtn, revealBtn, inlineDiscard);
+        stage.append(playerBox, grid, actions);
+      }
+
+      notify(`Vídeo gerado com sucesso: ${res.outputName} (${res.width}×${res.height})`, {
+        title: '🎬 Vídeo Concluído!',
+        tab: 'video',
+        revealPath: res.outputPath
+      });
+    } catch (err) {
+      if (currentSeq !== videoSeq) return;
+      if (stage) {
+        stage.innerHTML = `<p style="color:#ff6b7d">Erro ao gerar vídeo: ${err.message}</p>`;
+      }
+      notify(`Falha na geração de vídeo: ${err.message}`, {
+        title: 'Erro ao Gerar Vídeo',
+        tab: 'video'
+      });
+    } finally {
+      if (typeof unsubscribeStatus === 'function') unsubscribeStatus();
+      if (currentSeq === videoSeq) {
+        videoGenerating = false;
+        if (genBtn) {
+          genBtn.disabled = false;
+          genBtn.textContent = '🎬 Gerar Vídeo Agora';
+        }
+      }
+    }
+  }
+
+  // ============================================================================
+  // Gerenciador de Modelos Profissionais Forge (4GB VRAM) & Pipeline 3 Etapas
+  // ============================================================================
+  async function loadForgeModelsCatalog() {
+    if (!api?.forgeModelsList) return;
+    const grid = el('et-forge-catalog-grid');
+    const select = el('et-forge-active-select');
+    const host = el('et-vid-host')?.value?.trim() || 'http://127.0.0.1:7860';
+
+    try {
+      const res = await api.forgeModelsList({ host });
+      if (!res?.ok) return;
+
+      if (select && Array.isArray(res.installed)) {
+        select.innerHTML = '';
+        const list = res.installed.length
+          ? res.installed
+          : [{ filename: 'v1-5-pruned-emaonly.safetensors', sizeBytes: 0 }];
+        for (const m of list) {
+          const opt = document.createElement('option');
+          opt.value = m.filename;
+          const sizeTag = m.sizeBytes > 0 ? ` (${(m.sizeBytes / (1024 * 1024 * 1024)).toFixed(2)} GB)` : '';
+          opt.textContent = `${m.filename}${sizeTag}`;
+          if (res.activeCheckpoint && String(res.activeCheckpoint).includes(m.filename.replace(/\.[^.]+$/, ''))) {
+            opt.selected = true;
+          }
+          select.append(opt);
+        }
+      }
+
+      if (grid && Array.isArray(res.recommended)) {
+        grid.replaceChildren();
+        for (const rec of res.recommended) {
+          const card = document.createElement('div');
+          card.className = `et-forge-model-item${rec.installed ? ' is-installed' : ''}`;
+
+          const topWrap = document.createElement('div');
+          const top = document.createElement('div');
+          top.className = 'et-forge-model-top';
+
+          const title = document.createElement('strong');
+          title.textContent = rec.name;
+
+          const badge = document.createElement('span');
+          badge.className = `et-forge-badge${rec.installed ? ' installed' : ''}`;
+          badge.textContent = rec.installed ? '✓ Instalado' : rec.badge || '4GB VRAM';
+
+          top.append(title, badge);
+
+          const desc = document.createElement('p');
+          desc.textContent = rec.description;
+
+          topWrap.append(top, desc);
+
+          const foot = document.createElement('div');
+          foot.className = 'et-forge-model-foot';
+
+          const sizeInfo = document.createElement('span');
+          sizeInfo.textContent = `${rec.sizeLabel} · ${rec.vramRequired}`;
+
+          const actionBtn = document.createElement('button');
+          actionBtn.type = 'button';
+
+          if (rec.installed) {
+            actionBtn.className = 'ghost';
+            actionBtn.textContent = 'Usar este modelo';
+            actionBtn.onclick = () => {
+              if (select) select.value = rec.filename;
+              handleApplyForgeModel(rec.filename);
+            };
+          } else {
+            actionBtn.className = 'as-primary';
+            actionBtn.style.padding = '5px 11px';
+            actionBtn.style.fontSize = '11.5px';
+            actionBtn.textContent = '⬇ Baixar e Instalar';
+            actionBtn.onclick = () => handleDownloadForgeModel(rec);
+          }
+
+          foot.append(sizeInfo, actionBtn);
+          card.append(topWrap, foot);
+          grid.append(card);
+        }
+      }
+    } catch (_) {}
+  }
+
+  async function handleApplyForgeModel(filenameOverride) {
+    if (!api?.forgeModelsSetActive) return;
+    const select = el('et-forge-active-select');
+    const btn = el('et-forge-apply-model-btn');
+    const filename = filenameOverride || select?.value;
+    if (!filename) return;
+    const host = el('et-vid-host')?.value?.trim() || 'http://127.0.0.1:7860';
+
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '⏳ Trocando modelo na GPU…';
+    }
+    try {
+      const res = await api.forgeModelsSetActive({ filename, host });
+      if (res?.ok) {
+        notify(`Modelo ativo alterado para ${filename}! Todas as imagens e vídeos usarão este checkpoint.`, {
+          title: '🎨 Modelo Forge Ativado',
+          tab: 'video'
+        });
+      } else {
+        notify(
+          res?.error ||
+            `Modelo ${filename} selecionado! Ele será carregado automaticamente assim que o Forge iniciar.`,
+          {
+            title: 'Modelo Forge Selecionado',
+            tab: 'video'
+          }
+        );
+      }
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = 'Ativar Modelo Selecionado';
+      }
+    }
+  }
+
+  async function handleDownloadForgeModel(rec) {
+    if (!api?.forgeModelsDownload) return;
+    if (activeForgeDownloadId) {
+      notify('Já existe um download de modelo em andamento. Aguarde ou cancele o atual.', { tab: 'video' });
+      return;
+    }
+
+    activeForgeDownloadId = rec.id;
+    const dlBox = el('et-forge-dl-box');
+    const titleEl = el('et-forge-dl-title');
+    const statsEl = el('et-forge-dl-stats');
+    const fillEl = el('et-forge-dl-fill');
+    const pathEl = el('et-forge-dl-path');
+
+    if (dlBox) dlBox.hidden = false;
+    if (titleEl) titleEl.textContent = `Baixando ${rec.name} (${rec.filename})…`;
+    if (statsEl) statsEl.textContent = 'Conectando ao servidor…';
+    if (fillEl) fillEl.style.width = '3%';
+    if (pathEl) pathEl.textContent = 'Salvando diretamente na pasta models/Stable-diffusion do Forge…';
+
+    try {
+      const res = await api.forgeModelsDownload({ modelId: rec.id });
+      activeForgeDownloadId = null;
+      if (dlBox) dlBox.hidden = true;
+
+      if (res?.ok) {
+        await loadForgeModelsCatalog();
+        notify(`Modelo ${rec.name} baixado e instalado com sucesso! Clique em "Usar este modelo" para ativá-lo.`, {
+          title: '✅ Novo Modelo de IA Instalado!',
+          tab: 'video',
+          revealPath: res.filePath
+        });
+      } else {
+        notify(`Download interrompido: ${res?.error || 'Cancelado'}`, {
+          title: 'Download de Modelo',
+          tab: 'video'
+        });
+      }
+    } catch (err) {
+      activeForgeDownloadId = null;
+      if (dlBox) dlBox.hidden = true;
+      notify(`Erro ao baixar modelo: ${err.message}`, { tab: 'video' });
+    }
+  }
+
+  async function handleCancelForgeDownload() {
+    if (!activeForgeDownloadId || !api?.forgeModelsCancelDownload) return;
+    const id = activeForgeDownloadId;
+    activeForgeDownloadId = null;
+    await api.forgeModelsCancelDownload(id);
+    const dlBox = el('et-forge-dl-box');
+    if (dlBox) dlBox.hidden = true;
+    notify('Download do modelo cancelado.', { tab: 'video' });
+  }
+
   function bindEvents() {
     if (typeof document === 'undefined') return;
 
@@ -743,6 +1224,63 @@
         input.focus();
       }
     });
+
+    // Eventos da Aba de Configuração e Geração de Vídeo
+    ['et-vid-aspect', 'et-vid-resolution', 'et-vid-fps', 'et-vid-duration', 'et-vid-format'].forEach((id) => {
+      el(id)?.addEventListener('input', () => updateVideoSpecSummary());
+      el(id)?.addEventListener('change', () => updateVideoSpecSummary());
+    });
+
+    el('et-vid-pick-imgs-btn')?.addEventListener('click', () => handlePickVideoImages());
+    el('et-vid-clear-imgs-btn')?.addEventListener('click', () => clearVideoImages());
+    el('et-vid-generate-btn')?.addEventListener('click', () => handleGenerateVideo());
+    el('et-vid-discard-result-btn')?.addEventListener('click', () => discardVideoResult());
+    el('et-vid-save-config-btn')?.addEventListener('click', () => saveVideoConfig());
+    el('et-vid-clear-history-btn')?.addEventListener('click', () => {
+      videoHistory = [];
+      renderVideoHistory();
+    });
+
+    el('et-vid-pick-dir-btn')?.addEventListener('click', async () => {
+      if (!api?.converterPickOutputDir) return;
+      const picked = await api.converterPickOutputDir(videoOutputDir);
+      if (picked) {
+        videoOutputDir = picked;
+        if (el('et-vid-output-dir')) el('et-vid-output-dir').value = picked;
+        if (el('et-vid-reset-dir-btn')) el('et-vid-reset-dir-btn').hidden = false;
+      }
+    });
+
+    el('et-vid-reset-dir-btn')?.addEventListener('click', () => {
+      videoOutputDir = '';
+      if (el('et-vid-output-dir')) el('et-vid-output-dir').value = '';
+      if (el('et-vid-reset-dir-btn')) el('et-vid-reset-dir-btn').hidden = true;
+    });
+
+    el('et-forge-refresh-models-btn')?.addEventListener('click', () => loadForgeModelsCatalog());
+    el('et-forge-apply-model-btn')?.addEventListener('click', () => handleApplyForgeModel());
+    el('et-forge-dl-cancel-btn')?.addEventListener('click', () => handleCancelForgeDownload());
+
+    if (api?.onForgeModelsDownloadProgress) {
+      api.onForgeModelsDownloadProgress((prog) => {
+        if (!prog || !activeForgeDownloadId) return;
+        const dlBox = el('et-forge-dl-box');
+        const statsEl = el('et-forge-dl-stats');
+        const fillEl = el('et-forge-dl-fill');
+        const pathEl = el('et-forge-dl-path');
+        if (dlBox) dlBox.hidden = false;
+        const dlGb = ((prog.downloadedBytes || 0) / (1024 * 1024 * 1024)).toFixed(2);
+        const totGb = ((prog.totalBytes || 0) / (1024 * 1024 * 1024)).toFixed(2);
+        const speedMb = ((prog.speedBps || 0) / (1024 * 1024)).toFixed(1);
+        const pct = Math.max(2, Math.min(100, Number(prog.percent) || 0));
+        if (statsEl) statsEl.textContent = `${pct}% · ${dlGb} / ${totGb} GB (${speedMb} MB/s)`;
+        if (fillEl) fillEl.style.width = `${pct}%`;
+        if (pathEl && prog.targetPath) pathEl.textContent = `Destino: ${prog.targetPath}`;
+      });
+    }
+
+    loadVideoConfig();
+    loadForgeModelsCatalog();
   }
 
   const RatelExtraTools = {
@@ -752,7 +1290,9 @@
     switchTab,
     addFilesToQueue,
     discardOptimizerIngestion,
-    discardInspectorIngestion
+    discardInspectorIngestion,
+    discardVideoResult,
+    clearVideoImages
   };
 
   if (typeof window !== 'undefined') {

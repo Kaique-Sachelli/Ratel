@@ -44,7 +44,7 @@ class MemoryStore {
     const existing = new Map(this.data.entries.map(m => [m.id, m]));
     for (const chat of chats) {
       if (!chat || typeof chat.id !== 'string' || !Array.isArray(chat.msgs)) continue;
-      if ((this.data.excludedChats||[]).includes(chat.id)) continue;
+      if (chat.anonymous || chat.id.startsWith('anon_') || (this.data.excludedChats||[]).includes(chat.id)) continue;
       const live = new Set();
       for (let i = 0; i < chat.msgs.length; i++) {
         const user = chat.msgs[i];
@@ -110,7 +110,7 @@ class MemoryStore {
   }
   setEnabled(enabled) { this.data.enabled = Boolean(enabled); this.persist(); }
   context(query, chatId, budget = 3200) {
-    if ((this.data.excludedChats||[]).includes(chatId)) return {text:'',count:0};
+    if (String(chatId || '').startsWith('anon_') || (this.data.excludedChats||[]).includes(chatId)) return {text:'',count:0};
     if (this.data.enabled === false) return { text: '', count: 0 };
     const q = terms(query);
     const ranked = this.data.entries.filter(m => !(m.chatId === chatId && this.sources.get(m.id)?.answer === '')).map(m => {

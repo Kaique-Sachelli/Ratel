@@ -39,6 +39,15 @@ contextBridge.exposeInMainWorld('ratelDesktop', {
   converterInspectFile: (filePath) => ipcRenderer.invoke('converter:inspect-file', filePath),
   converterRevealFile: (targetPath) => ipcRenderer.invoke('converter:reveal-file', targetPath),
   converterOpenFile: (targetPath) => ipcRenderer.invoke('converter:open-file', targetPath),
+  videoGetConfig: () => ipcRenderer.invoke('video:get-config'),
+  videoSaveConfig: (config) => ipcRenderer.invoke('video:save-config', config),
+  videoPickImages: () => ipcRenderer.invoke('video:pick-images'),
+  videoGenerate: (payload) => ipcRenderer.invoke('video:generate', payload),
+  onVideoStatus: (callback) => {
+    const listener = (_event, data) => callback(data);
+    ipcRenderer.on('video:status', listener);
+    return () => ipcRenderer.removeListener('video:status', listener);
+  },
   desktopNotify: (payload) => ipcRenderer.invoke('desktop-notify:send', payload),
   desktopNotifyDismiss: (id) => ipcRenderer.invoke('desktop-notify:dismiss', id),
   desktopNotifyGetSettings: () => ipcRenderer.invoke('desktop-notify:get-settings'),
@@ -262,5 +271,38 @@ contextBridge.exposeInMainWorld('ratelDesktop', {
       cleanup();
       ipcRenderer.send('ollama:chat-abort', requestId);
     };
+  },
+
+  // Gerenciador de Modelos Profissionais Forge (4GB VRAM) & Pipeline 3 Etapas
+  forgeModelsList: (opts) => ipcRenderer.invoke('forge-models:list', opts || {}),
+  forgeModelsSetActive: (opts) => ipcRenderer.invoke('forge-models:set-active', opts || {}),
+  forgeModelsDownload: (opts) => ipcRenderer.invoke('forge-models:download', opts || {}),
+  forgeModelsCancelDownload: (id) => ipcRenderer.invoke('forge-models:cancel-download', id),
+  onForgeModelsDownloadProgress: (callback) => {
+    const listener = (_event, data) => {
+      if (typeof callback === 'function') callback(data);
+    };
+    ipcRenderer.on('forge-models:download-progress', listener);
+    return () => ipcRenderer.removeListener('forge-models:download-progress', listener);
+  },
+
+  // Agente Prospector de Clientes (Google Maps + Verificador de Sites)
+  mapsProspectorLoad: () => ipcRenderer.invoke('maps-prospector:load'),
+  mapsProspectorStart: (opts) => ipcRenderer.invoke('maps-prospector:start', opts || {}),
+  mapsProspectorPause: () => ipcRenderer.invoke('maps-prospector:pause'),
+  mapsProspectorAddManual: (opts) => ipcRenderer.invoke('maps-prospector:add-manual', opts || {}),
+  mapsProspectorUpdateLead: (opts) => ipcRenderer.invoke('maps-prospector:update-lead', opts || {}),
+  mapsProspectorVerifySite: (id) => ipcRenderer.invoke('maps-prospector:verify-site', id),
+  mapsProspectorDeleteLead: (id) => ipcRenderer.invoke('maps-prospector:delete-lead', id),
+  mapsProspectorClear: () => ipcRenderer.invoke('maps-prospector:clear'),
+  mapsProspectorPitch: (opts) => ipcRenderer.invoke('maps-prospector:pitch', opts || {}),
+  mapsProspectorOpenMaps: (opts) => ipcRenderer.invoke('maps-prospector:open-maps', opts || {}),
+  mapsProspectorExport: (opts) => ipcRenderer.invoke('maps-prospector:export', opts || {}),
+  onMapsProspectorChanged: (callback) => {
+    const listener = (_event, state) => {
+      if (typeof callback === 'function') callback(state);
+    };
+    ipcRenderer.on('maps-prospector:changed', listener);
+    return () => ipcRenderer.removeListener('maps-prospector:changed', listener);
   }
 });

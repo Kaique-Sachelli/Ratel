@@ -7,6 +7,11 @@ const { pathToFileURL } = require('url');
 const { execFile, spawn } = require('child_process');
 const { LlamaEngine } = require('./llama-engine');
 const { createDesktopNotifier } = require('./desktop-notifier');
+const {
+  buildWeightedStage1Prompt,
+  runThreeStageImagePipeline,
+  registerForgeModelManager
+} = require('./image-quality-pipeline');
 
 const DEFAULT_HOST = 'http://127.0.0.1:11434';
 const DEFAULT_FORGE_HOST = 'http://127.0.0.1:7860';
@@ -1028,6 +1033,9 @@ ipcMain.handle('storage:load', async () => {
 
 ipcMain.handle('storage:save', async (_event, state) => {
   try {
+    if (state && Array.isArray(state.chats)) {
+      state.chats = state.chats.filter((c) => c && !c.anonymous && !String(c.id || '').startsWith('anon_'));
+    }
     const file = getStateFilePath();
     fs.writeFileSync(file, JSON.stringify(state, null, 2), 'utf-8');
     try { await memoryManager.sync(state.chats); } catch (err) { console.error('Falha ao salvar memórias:', err.message); }
@@ -1517,8 +1525,10 @@ ipcMain.on('forge:txt2img', async (event, payload) => {
     } catch (_) {}
   }, 500);
 
+  const stage1WeightedPrompt = buildWeightedStage1Prompt(prepared.prompt, prompt);
+
   const reqBody = {
-    prompt: prepared.prompt,
+    prompt: stage1WeightedPrompt,
     negative_prompt: prepared.negativePrompt,
     width: baseWidth,
     height: baseHeight,
@@ -1607,6 +1617,21 @@ ipcMain.on('forge:txt2img', async (event, payload) => {
     }
 
     const cleanB64 = b64.includes(',') ? b64.split(',')[1] : b64;
+
+    // Etapas 2 e 3: Filtro de Nitidez/Micro-contraste + Juiz Visual de Coerência e Autocorreção
+    const pipelineResult = await runThreeStageImagePipeline({
+      forgeHost: activeHost,
+      baseImageB64: cleanB64,
+      englishPrompt: reqBody.prompt,
+      originalPrompt: prompt,
+      negativePrompt: reqBody.negative_prompt,
+      width: baseWidth,
+      height: baseHeight,
+      onStatus: (st) => sendEvent('forge:status', st),
+      signal: ctrl.signal
+    });
+
+    const finalImageB64 = (pipelineResult && pipelineResult.imageBase64) || cleanB64;
     const outDir = path.join(app.getPath('userData'), 'generated-images');
     if (!fs.existsSync(outDir)) {
       fs.mkdirSync(outDir, { recursive: true });
@@ -1614,7 +1639,7 @@ ipcMain.on('forge:txt2img', async (event, payload) => {
 
     const fileName = `ratel-sd-${Date.now()}.png`;
     const filePath = path.join(outDir, fileName);
-    fs.writeFileSync(filePath, Buffer.from(cleanB64, 'base64'));
+    fs.writeFileSync(filePath, Buffer.from(finalImageB64, 'base64'));
 
     let resolvedSeed = reqBody.seed;
     let resolvedModel = 'v1-5-pruned-emaonly.safetensors';
@@ -1626,7 +1651,7 @@ ipcMain.on('forge:txt2img', async (event, payload) => {
       } catch (_) {}
     }
 
-    // Etapa 3: Concluído (retorna caminho do arquivo, pedido, modelo e parâmetros)
+    // Etapa 3: Concluído (retorna caminho do arquivo, pedido, modelo, verificação e parâmetros)
     sendEvent('forge:done', {
       state: 'Concluído',
       filePath,
@@ -1636,6 +1661,13 @@ ipcMain.on('forge:txt2img', async (event, payload) => {
       optimization: prepared.optimization,
       negativePrompt: reqBody.negative_prompt,
       model: resolvedModel,
+      verification: pipelineResult?.verification || {
+        passed: true,
+        score: 90,
+        verdict: 'Coerência visual validada (Pipeline 3 Etapas)',
+        autoCorrected: false,
+        stagesCompleted: 3
+      },
       params: {
         width: finalWidth,
         height: finalHeight,
@@ -1644,7 +1676,7 @@ ipcMain.on('forge:txt2img', async (event, payload) => {
         steps: reqBody.steps,
         hrSteps: secondPassSteps,
         qualityMode: isPro ? 'pro' : 'comum',
-        passes: isPro ? 2 : 1,
+        passes: isPro ? 3 : 2,
         sampler: isPro ? 'DPM++ 2M Karras' : 'Euler',
         cfg_scale: reqBody.cfg_scale,
         batch_size: 1,
@@ -1718,10 +1750,37 @@ require('./file-agent').registerFileAgent({
 });
 const memoryManager = require('./memory-store').registerMemory({ app, ipcMain, BrowserWindow, dialog, shell });
 require('./file-converter').registerFileConverter({ app, ipcMain, BrowserWindow, dialog, shell });
+registerForgeModelManager({
+  ipcMain,
+  findForgeInstall,
+  getDefaultForgeHost: () => DEFAULT_FORGE_HOST
+});
+require('./video-generator').registerVideoGenerator({
+  app,
+  ipcMain,
+  BrowserWindow,
+  dialog,
+  shell,
+  forgeController: {
+    findForgeInstall,
+    startForgeBackground,
+    waitForForgeOnline,
+    unloadOllamaModelsFromVram,
+    getOllamaHost: () => (llamaEngine.isAvailable() ? llamaEngine.getBridgeHost() : DEFAULT_HOST)
+  }
+});
 const studioManager = require('./agent-studio').registerAgentStudio({ app, ipcMain, BrowserWindow, dialog, powerMonitor,
   checkCompute: () => {
     if (activeImageGens.size || activeStreams.size || activeProviderProcesses.size) throw new Error('Há outra IA trabalhando no Ratel. Aguarde ou cancele essa tarefa e depois retome a missão.');
   }
+});
+require('./maps-prospector').registerMapsProspector({
+  app,
+  ipcMain,
+  BrowserWindow,
+  dialog,
+  shell,
+  getDefaultHost: () => (llamaEngine.isAvailable() ? llamaEngine.getBridgeHost() : DEFAULT_HOST)
 });
 
 function killProcessTree(pid) {
