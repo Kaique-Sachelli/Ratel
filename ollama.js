@@ -425,7 +425,7 @@
     return m.t;
   }
 
-  function streamChat({ model, messages, systemPrompt, think, temperature, numPredict, maxHistory = 16, onChunk, onDone, onError }) {
+  function streamChat({ model, messages, systemPrompt, think, temperature, numPredict, numCtx, maxHistory = 16, onChunk, onDone, onError }) {
     const apiMessages = [];
     if (systemPrompt && typeof systemPrompt === 'string' && systemPrompt.trim()) {
       apiMessages.push({
@@ -465,7 +465,8 @@
           messages: apiMessages,
           think: Boolean(think),
           temperature,
-          numPredict
+          numPredict,
+          numCtx
         },
         {
           onChunk: (delta, thinkingDelta) => {
@@ -490,6 +491,7 @@
         const opts = {};
         if (typeof temperature === 'number') opts.temperature = temperature;
         if (typeof numPredict === 'number' && numPredict > 0) opts.num_predict = Math.floor(numPredict);
+        if (typeof numCtx === 'number' && numCtx > 0) opts.num_ctx = Math.floor(numCtx);
         if (Object.keys(opts).length) payload.options = opts;
         const res = await fetch(`${baseUrl}/api/chat`, {
           method: 'POST',

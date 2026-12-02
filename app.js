@@ -25,6 +25,57 @@ const TEMP_MODES = {
   criativo: { label: 'Criativo', temp: 0.9, desc: 'Modo Criativo (temperatura 0.9): ideal para ideias e redação.' }
 };
 
+const EFFORT_MODES = {
+  baixo: {
+    id: 'baixo',
+    icon: '⚡',
+    label: 'Baixo',
+    short: '4K',
+    numCtx: 4096,
+    numPredict: 640,
+    maxHistory: 8,
+    forceThink: false,
+    promptHint: 'Responda de forma muito direta, objetiva e concisa.',
+    desc: 'Ultra-rápido · 4K tok · 100% GPU · respostas diretas'
+  },
+  medio: {
+    id: 'medio',
+    icon: '⚖️',
+    label: 'Médio',
+    short: '8K',
+    numCtx: 8192,
+    numPredict: 1536,
+    maxHistory: 16,
+    forceThink: null,
+    promptHint: '',
+    desc: 'Equilíbrio ideal na sua GPU · 8K tok · padrão recomendado'
+  },
+  alto: {
+    id: 'alto',
+    icon: '🔥',
+    label: 'Alto',
+    short: '16K',
+    numCtx: 16384,
+    numPredict: 3072,
+    maxHistory: 24,
+    forceThink: true,
+    promptHint: 'Analise com profundidade, considere nuances e entregue uma resposta completa e bem estruturada.',
+    desc: 'Análise profunda + raciocínio ativo · 16K tok'
+  },
+  maximo: {
+    id: 'maximo',
+    icon: '🧠',
+    label: 'Máximo',
+    short: '32K',
+    numCtx: 32768,
+    numPredict: 6144,
+    maxHistory: 32,
+    forceThink: true,
+    promptHint: 'Faça uma análise exaustiva passo a passo, verifique casos extremos e entregue a melhor resposta possível.',
+    desc: 'Profundidade máxima + raciocínio extenso · 32K tok (pode usar RAM)'
+  }
+};
+
 const SLASH_COMMANDS = [
   {
     cmd: '/revisar',
@@ -117,6 +168,7 @@ const seed = () => ({
   imageMode: false,
   imageQuality: 'comum',
   tempMode: 'equilibrado',
+  effortMode: 'medio',
   ollamaHost: OllamaClient.DEFAULT_HOST,
   forgeHost: ForgeClient.DEFAULT_HOST,
   cachedModels: null,
@@ -183,6 +235,7 @@ if (document.body?.dataset?.ratel2 === 'true') S.closed = true;
 if (!S.ollamaHost) S.ollamaHost = OllamaClient.DEFAULT_HOST;
 if (!S.launchTool) S.launchTool = 'claude';
 if (typeof S.think !== 'boolean') S.think = false;
+if (!S.effortMode || !EFFORT_MODES[S.effortMode]) S.effortMode = 'medio';
 if (typeof S.compare !== 'boolean') S.compare = false;
 if (!S.modelB) S.modelB = MODELS[1] ? MODELS[1][0] : MODELS[0][0];
 if (Array.isArray(S.cachedModels) && S.cachedModels.length) {
@@ -545,6 +598,16 @@ function getActiveTemperature() {
   return mode.temp;
 }
 
+function getActiveEffort() {
+  return EFFORT_MODES[S.effortMode] || EFFORT_MODES.medio;
+}
+
+function getEffectiveThink() {
+  const effort = getActiveEffort();
+  if (typeof effort.forceThink === 'boolean') return effort.forceThink;
+  return Boolean(S.think);
+}
+
 function renderThinkAndCompareButtons() {
   const enhanceControl = $('#enhance-image-control');
   if (enhanceControl) enhanceControl.hidden = !S.imageMode;
@@ -602,6 +665,30 @@ function renderThinkAndCompareButtons() {
   if (tempBtn && tempLbl) {
     tempLbl.textContent = mode.label;
     tempBtn.classList.toggle('on', S.tempMode === 'preciso' || S.tempMode === 'criativo');
+  }
+
+  const effortBtn = $('#effort-btn');
+  const effortIcon = $('#effort-icon');
+  const effortLbl = $('#effort-lbl');
+  const effortMenu = $('#menu-effort');
+  const eff = getActiveEffort();
+  if (effortBtn && effortLbl) {
+    if (effortIcon) effortIcon.textContent = eff.icon;
+    effortLbl.textContent = `Esforço: ${eff.label}`;
+    effortBtn.classList.toggle('on', eff.id !== 'medio');
+    effortBtn.title = `Nível de esforço: ${eff.label} — ${eff.desc}`;
+  }
+  if (effortMenu) {
+    effortMenu.innerHTML =
+      `<div class="m-sec"><span>Nível de Esforço da IA</span></div>` +
+      Object.values(EFFORT_MODES)
+        .map(
+          (item) =>
+            `<button type="button" class="opt${item.id === eff.id ? ' on' : ''}" data-act="pickeffort" data-effort="${item.id}">` +
+            `<span>${item.icon} <strong>${item.label}</strong> <small style="opacity:.7">(${item.short})</small><br><small style="color:var(--mu);font-size:11px">${item.desc}</small></span>` +
+            `</button>`
+        )
+        .join('');
   }
 
   const voiceBtn = $('#voice-btn');
@@ -756,7 +843,9 @@ function getContextLimit(modelName) {
     return ProviderManager.getAppModelInfo(pid, getAppModelId(pid)).contextTokens || 131072;
   }
   const m = MODELS.find((a) => a[0] === modelName);
-  return (m && m[2]) || 131072;
+  const modelMax = (m && m[2]) || 131072;
+  const eff = getActiveEffort();
+  return eff && eff.numCtx ? Math.min(modelMax, eff.numCtx) : modelMax;
 }
 
 function getModelDisplayName(modelName) {
@@ -1573,12 +1662,20 @@ function dispatchModelWithoutMemory({ modelName, messages, systemPrompt, session
     });
   }
 
+  const effort = getActiveEffort();
+  const finalSystemPrompt = effort.promptHint
+    ? (systemPrompt ? `${systemPrompt}\n\n${effort.promptHint}` : effort.promptHint)
+    : systemPrompt;
+
   return OllamaClient.streamChat({
     model: modelName,
     messages,
-    systemPrompt,
-    think: S.think,
+    systemPrompt: finalSystemPrompt,
+    think: getEffectiveThink(),
     temperature: getActiveTemperature(),
+    numCtx: effort.numCtx,
+    numPredict: effort.numPredict,
+    maxHistory: effort.maxHistory,
     onChunk,
     onDone: (fullText, fullThinking, doneMeta) => {
       if (onDone) onDone(fullText, fullThinking, doneMeta || {});
@@ -2556,13 +2653,35 @@ const A = {
   },
   menu: () => {
     if ($('#menu-b')) $('#menu-b').hidden = true;
+    if ($('#menu-effort')) $('#menu-effort').hidden = true;
     $('#menu').hidden = !$('#menu').hidden;
     if (!$('#menu').hidden) refreshOllama(false);
   },
   menub: () => {
     $('#menu').hidden = true;
+    if ($('#menu-effort')) $('#menu-effort').hidden = true;
     $('#menu-b').hidden = !$('#menu-b').hidden;
     if (!$('#menu-b').hidden) refreshOllama(false);
+  },
+  menueffort: () => {
+    $('#menu').hidden = true;
+    if ($('#menu-b')) $('#menu-b').hidden = true;
+    if ($('#menu-submodel')) $('#menu-submodel').hidden = true;
+    const em = $('#menu-effort');
+    if (em) em.hidden = !em.hidden;
+  },
+  pickeffort: (b) => {
+    const id = b?.dataset?.effort;
+    if (!id || !EFFORT_MODES[id]) return;
+    S.effortMode = id;
+    const eff = EFFORT_MODES[id];
+    if (typeof eff.forceThink === 'boolean') S.think = eff.forceThink;
+    save();
+    renderThinkAndCompareButtons();
+    renderTokenMeter();
+    const em = $('#menu-effort');
+    if (em) em.hidden = true;
+    toast(`${eff.icon} Esforço ${eff.label}: ${eff.desc}.`);
   },
   pick: (b) => {
     if (!S.advancedMode && ProviderManager.isAgentModel(b.dataset.m)) return;
@@ -2846,6 +2965,8 @@ document.addEventListener('click', (e) => {
     if ($('#menu-b')) $('#menu-b').hidden = true;
     const subm = $('#menu-submodel');
     if (subm) subm.hidden = true;
+    const effm = $('#menu-effort');
+    if (effm) effm.hidden = true;
   }
   if (e.target.id === 'ov') A.close();
   if (e.target.id === 'ov-status') A.closestatus();
@@ -2903,6 +3024,8 @@ document.addEventListener('keydown', (e) => {
     if ($('#menu-b')) $('#menu-b').hidden = true;
     const subm = $('#menu-submodel');
     if (subm) subm.hidden = true;
+    const effm = $('#menu-effort');
+    if (effm) effm.hidden = true;
     $('#ov').hidden = true;
     $('#ov-status').hidden = true;
     $('#ov-models').hidden = true;
@@ -3194,6 +3317,7 @@ async function initApp() {
         if (!S.ollamaHost) S.ollamaHost = OllamaClient.DEFAULT_HOST;
         if (!S.launchTool) S.launchTool = 'claude';
         if (typeof S.think !== 'boolean') S.think = false;
+if (!S.effortMode || !EFFORT_MODES[S.effortMode]) S.effortMode = 'medio';
         if (typeof S.compare !== 'boolean') S.compare = false;
         if (typeof S.imageMode !== 'boolean') S.imageMode = false;
         if (!S.tempMode || !TEMP_MODES[S.tempMode]) S.tempMode = 'equilibrado';

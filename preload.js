@@ -305,5 +305,28 @@ contextBridge.exposeInMainWorld('ratelDesktop', {
     };
     ipcRenderer.on('maps-prospector:changed', listener);
     return () => ipcRenderer.removeListener('maps-prospector:changed', listener);
+  },
+
+  // Estúdio de Criação de Conteúdo com IA (Ratel + Gemini — 9 Etapas + Mobile LAN)
+  contentStudioLoad: () => ipcRenderer.invoke('content-studio:load'),
+  contentStudioSaveConfig: (patch) => ipcRenderer.invoke('content-studio:save-config', patch || {}),
+  contentStudioStart: (overrides) => ipcRenderer.invoke('content-studio:start', overrides || {}),
+  contentStudioPause: () => ipcRenderer.invoke('content-studio:pause'),
+  contentStudioResume: () => ipcRenderer.invoke('content-studio:resume'),
+  contentStudioCancel: () => ipcRenderer.invoke('content-studio:cancel'),
+  contentStudioApprove: () => ipcRenderer.invoke('content-studio:approve'),
+  contentStudioOpenGemini: (payload) => ipcRenderer.invoke('content-studio:open-gemini', payload || {}),
+  contentStudioPickAudio: () => ipcRenderer.invoke('content-studio:pick-audio'),
+  contentStudioPickOutputDir: () => ipcRenderer.invoke('content-studio:pick-output-dir'),
+  contentStudioOpenFolder: (folderPath) => ipcRenderer.invoke('content-studio:open-folder', folderPath),
+  contentStudioOpenFile: (filePath) => ipcRenderer.invoke('content-studio:open-file', filePath),
+  contentStudioMobileStart: (port) => ipcRenderer.invoke('content-studio:mobile-start', port || 4789),
+  contentStudioMobileStop: () => ipcRenderer.invoke('content-studio:mobile-stop'),
+  onContentStudioChanged: (callback) => {
+    const listener = (_event, state) => {
+      if (typeof callback === 'function') callback(state);
+    };
+    ipcRenderer.on('content-studio:changed', listener);
+    return () => ipcRenderer.removeListener('content-studio:changed', listener);
   }
 });

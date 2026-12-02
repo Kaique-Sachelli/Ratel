@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="productivity.css">
   <link rel="stylesheet" href="app-builder.css">
   <link rel="stylesheet" href="extra-tools.css">
+  <link rel="stylesheet" href="content-studio.css">
   <link rel="stylesheet" href="natural-conversation.css">
   <link rel="stylesheet" href="design-upgrade.css">
   <link rel="stylesheet" href="ratel-2-0.css">
@@ -37,7 +38,7 @@
     <div class="r2-preloader-sub" id="r2-preloader-sub">Inicializando motor local…</div>
   </div>
   <div class="app closed" id="app">
-    <aside>
+    <aside> 
       <div class="brand"><span id="lg" data-rive-slot="mascot-brand"></span>Ratel</div>
       <div class="new-row">
         <button class="new" data-act="new">
@@ -135,6 +136,13 @@
                 <button class="think-btn" id="temp-btn" data-act="cycletemp" type="button" title="Estilo de resposta (clique para alternar entre Preciso, Equilibrado e Criativo)">
                   <span id="temp-lbl">Equilibrado</span>
                 </button>
+                <div class="pw" id="pw-effort">
+                  <button class="think-btn" id="effort-btn" data-act="menueffort" type="button" aria-haspopup="true" title="Nível de esforço da IA (define contexto em tokens, raciocínio e profundidade)">
+                    <span id="effort-icon" aria-hidden="true">⚖️</span>
+                    <span id="effort-lbl">Esforço: Médio</span>
+                  </button>
+                  <div class="menu" id="menu-effort" hidden></div>
+                </div>
                 <button class="think-btn" id="cmp-btn" data-act="togglecmp" type="button" title="Comparar respostas de duas IAs lado a lado">
                   <span class="d l" id="cmp-dot"></span>
                   <span>2 IAs</span>
@@ -428,6 +436,7 @@
         </div>
         <div class="et-top-tabs" role="tablist" aria-label="Seções de Funções Extras">
           <button type="button" class="et-tab on" data-et-tab="converter" role="tab" aria-selected="true" title="Conversor Universal de Arquivos">🔄 Conversor</button>
+          <button type="button" class="et-tab" data-et-tab="content" role="tab" aria-selected="false" title="Sistema de Criação de Conteúdo com IA (Ratel + Gemini) — Reels & Carrossel 4 Páginas">🎥 Estúdio IA</button>
           <button type="button" class="et-tab" data-et-tab="video" role="tab" aria-selected="false" title="Configuração, Geração de Vídeo e Modelos Forge">🎬 Vídeo &amp; Modelos</button>
           <button type="button" class="et-tab" data-et-tab="optimizer" role="tab" aria-selected="false" title="Otimizador de Planilhas IA">📊 Planilhas IA</button>
           <button type="button" class="et-tab" data-et-tab="inspector" role="tab" aria-selected="false" title="Inspetor de Integridade (SHA-256 / MD5) e Extrator de Texto">🔍 Inspetor &amp; Hash</button>
@@ -836,6 +845,231 @@
             </aside>
           </div>
         </section>
+
+        <!-- ABA 5: ESTÚDIO DE CRIAÇÃO DE CONTEÚDO COM IA (RATEL + GEMINI — 9 ETAPAS) -->
+        <section class="et-section" id="et-sec-content" role="tabpanel" hidden>
+          <div class="et-hero-bar">
+            <div>
+              <span class="as-eyebrow">PIPELINE SOB DEMANDA · 9 ETAPAS · RATEL + GEMINI</span>
+              <h2>Crie Vídeos (Reels) ou Carrosséis de 4 Páginas ponta a ponta.</h2>
+              <p>Pesquisa de virais, ranqueamento, desmontagem de roteiro (Gancho, Problema, Virada, CTA), narração com corte de silêncio, frames no Gemini/Forge, legendas karaokê ou diagramação 4 páginas, SFX (-14 LUFS) e aprovação local ou via celular.</p>
+            </div>
+            <div class="et-badges">
+              <span class="et-badge"><i></i> Acionamento Manual</span>
+              <span class="et-badge">Reels 1080×1920 &amp; Carrossel 4p</span>
+            </div>
+          </div>
+
+          <div class="cs-grid">
+            <!-- Coluna Principal: Escolhas, Nicho, Perfil Editorial & Entregável -->
+            <div>
+              <div class="cs-card">
+                <div class="cs-card-head">
+                  <h3>1. Formato de Saída &amp; Tipo de Mídia Visual</h3>
+                  <span class="et-badge" id="cs-run-status">Pronto (Acionamento Manual)</span>
+                </div>
+
+                <div class="cs-choice-row" role="group" aria-label="Formato de Saída">
+                  <button type="button" class="cs-choice-btn active" data-cs-format="reel">
+                    <strong>🎬 Vídeo Curto (Reel 1080×1920)</strong>
+                    <small>Roteiro narrado, cenas visuais, legendas palavra-por-palavra, SFX e MP4 (-14 LUFS).</small>
+                  </button>
+                  <button type="button" class="cs-choice-btn" data-cs-format="carousel">
+                    <strong>🖼️ Post Carrossel (4 Páginas)</strong>
+                    <small>Gancho, Problema, Virada e Chamada diagramados em 4 artes 1080×1350 prontas.</small>
+                  </button>
+                </div>
+
+                <div class="cs-choice-row" role="group" aria-label="Tipo de Mídia Visual">
+                  <button type="button" class="cs-choice-btn active" data-cs-media="images">
+                    <strong>🖼️ Montagem com Várias Imagens</strong>
+                    <small>Gera múltiplas imagens coerentes no Gemini/Forge e monta com ritmo e cortes dinâmicos.</small>
+                  </button>
+                  <button type="button" class="cs-choice-btn" data-cs-media="videos">
+                    <strong>🎥 Geração de Vídeos por Cena</strong>
+                    <small>Instrui o Gemini (Veo / Web) a gerar clipes de vídeo animados para cada cena do roteiro.</small>
+                  </button>
+                </div>
+
+                <div class="cs-two-col">
+                  <label class="et-field">
+                    <span>Nicho / Palavras-chave (Etapa 01)</span>
+                    <input type="text" id="cs-niche" class="et-input" value="Inteligência Artificial e Produtividade" placeholder="Ex.: Marketing Digital, Finanças, IA">
+                  </label>
+                  <label class="et-field">
+                    <span>Tema Específico (Opcional)</span>
+                    <input type="text" id="cs-topic" class="et-input" placeholder="Ex.: Como economizar 3h por dia com agentes locais">
+                  </label>
+                </div>
+
+                <div class="cs-two-col">
+                  <label class="et-field">
+                    <span>Motor Visual (Etapa 06 — Ratel → Gemini)</span>
+                    <select id="cs-engine" class="et-select">
+                      <option value="gemini_api" selected>Gemini API Oficial (Imagen 3 / Veo 2)</option>
+                      <option value="gemini_web">Gemini no Computador (Janela Integrada Ratel)</option>
+                      <option value="forge_local">Stable Diffusion Forge Local (GPU)</option>
+                      <option value="editorial">Arte Editorial Offline (Sem API)</option>
+                    </select>
+                  </label>
+                  <label class="et-field">
+                    <span>Fonte da Busca de Virais (Etapa 01)</span>
+                    <select id="cs-collector" class="et-select">
+                      <option value="auto" selected>Coleta Automática (yt-dlp · até 30 vídeos)</option>
+                      <option value="instagram_links">Links Colados Manualmente (Instagram / Shorts / TikTok)</option>
+                      <option value="apify">Instagram Reels via Apify (30 últimos dias)</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div class="cs-two-col">
+                  <label class="et-field">
+                    <span>Amostra de Virais (1–30)</span>
+                    <input type="number" id="cs-sample-size" class="et-input" min="1" max="30" value="15">
+                  </label>
+                  <label class="et-field">
+                    <span>Voz da Narração (Etapa 05)</span>
+                    <select id="cs-voice" class="et-select">
+                      <option value="pt-BR-FranciscaNeural" selected>Francisca Neural (pt-BR)</option>
+                      <option value="pt-BR-AntonioNeural">Antonio Neural (pt-BR)</option>
+                      <option value="pt-BR-ThalitaMultilingualNeural">Thalita Natural (pt-BR)</option>
+                    </select>
+                  </label>
+                </div>
+
+                <label class="et-field">
+                  <span>Links de Reels / Shorts de Referência (Opcional — 1 por linha)</span>
+                  <textarea id="cs-manual-urls" class="et-input" rows="2" placeholder="Cole aqui links de Instagram Reels, YouTube Shorts ou TikTok para desmontagem direta…"></textarea>
+                </label>
+
+                <div class="cs-actions-bar">
+                  <button type="button" class="as-primary" id="cs-start-btn">▶ Iniciar Produção Sob Demanda</button>
+                  <button type="button" class="ghost" id="cs-pause-btn" disabled>⏸ Pausar</button>
+                  <button type="button" class="ghost" id="cs-cancel-btn" disabled>✕ Cancelar</button>
+                  <button type="button" class="ghost" id="cs-open-gemini-btn">🌐 Abrir Gemini no PC</button>
+                  <button type="button" class="ghost" id="cs-mobile-toggle-btn">📱 Ativar Controle no Celular (Wi-Fi)</button>
+                </div>
+
+                <div id="cs-mobile-status" class="cs-mobile-box" hidden></div>
+              </div>
+
+              <!-- Etapa 09: Conferência & Entrega -->
+              <div class="cs-card">
+                <div class="cs-card-head">
+                  <h3>📦 Etapa 09 — Conferência &amp; Entrega para Aprovação</h3>
+                </div>
+                <div id="cs-deliverable-box">
+                  <div class="et-empty-small">O vídeo MP4 (1080×1920) ou o pacote com as 4 páginas do Carrossel aparecerá aqui na Etapa 09.</div>
+                </div>
+              </div>
+
+              <!-- Perfil Editorial do Criador & Credenciais (Expansível) -->
+              <div class="cs-card">
+                <div class="cs-card-head">
+                  <h3>✍️ Estilo do Criador, Chaves &amp; Áudio Próprio</h3>
+                  <button type="button" class="ghost" id="cs-save-cfg-btn">💾 Salvar Perfil</button>
+                </div>
+                <div class="cs-two-col">
+                  <label class="et-field">
+                    <span>@ do Criador (Carrossel)</span>
+                    <input type="text" id="cs-handle" class="et-input" value="@ratel.ia">
+                  </label>
+                  <label class="et-field">
+                    <span>Estilo Visual</span>
+                    <select id="cs-style" class="et-select">
+                      <option value="cinematic" selected>Cinematográfico</option>
+                      <option value="cyberpunk">Cyberpunk Neon</option>
+                      <option value="anime">Anime Vibrante</option>
+                      <option value="realistic">Editorial Realista</option>
+                      <option value="minimal">Minimalista Dourado</option>
+                    </select>
+                  </label>
+                </div>
+                <label class="et-field">
+                  <span>Tom de Voz &amp; Regras Editoriais</span>
+                  <input type="text" id="cs-tone" class="et-input" value="Direto, envolvente, educativo e com ritmo rápido de retenção">
+                </label>
+                <div class="cs-two-col">
+                  <label class="et-field">
+                    <span>Vocabulário</span>
+                    <input type="text" id="cs-vocab" class="et-input" value="Português do Brasil simples, frases curtas, sem enrolação">
+                  </label>
+                  <label class="et-field">
+                    <span>Regras de Abertura e CTA</span>
+                    <input type="text" id="cs-rules" class="et-input" value="Gancho forte no 1º segundo e CTA direto para salvar ou comentar.">
+                  </label>
+                </div>
+                <div class="cs-two-col">
+                  <label class="et-field">
+                    <span>Chave API Gemini (Opcional — Imagen / Veo)</span>
+                    <input type="password" id="cs-gemini-key" class="et-input" placeholder="AIza… (Google AI Studio)">
+                  </label>
+                  <label class="et-field">
+                    <span>Token Apify (Opcional — 30 Reels Instagram)</span>
+                    <input type="password" id="cs-apify-token" class="et-input" placeholder="apify_api_…">
+                  </label>
+                </div>
+                <div class="cs-two-col">
+                  <label class="et-field">
+                    <span>Áudio Próprio Gravado (Opcional — Etapa 05)</span>
+                    <div class="et-folder-row">
+                      <input type="text" id="cs-custom-audio" readonly placeholder="Vazio = usar voz neural automática">
+                      <button type="button" class="ghost" id="cs-pick-audio-btn">Áudio…</button>
+                    </div>
+                  </label>
+                  <label class="et-field">
+                    <span>Pasta de Exportação</span>
+                    <div class="et-folder-row">
+                      <input type="text" id="cs-output-dir" readonly placeholder="Pasta padrão do Estúdio Ratel">
+                      <button type="button" class="ghost" id="cs-pick-dir-btn">Pasta…</button>
+                    </div>
+                  </label>
+                </div>
+                <label class="et-check-row" style="margin-top:6px">
+                  <input type="checkbox" id="cs-sfx" checked>
+                  <span>Inserir efeitos sonoros (SFX) e normalizar trilha em -14 LUFS (Etapa 08)</span>
+                </label>
+              </div>
+            </div>
+
+            <!-- Coluna Lateral: Rastreador ao vivo das 9 Etapas + Virais + Roteiro -->
+            <aside class="et-side-col">
+              <div class="cs-card">
+                <div class="cs-card-head">
+                  <h3>📊 Pipeline em Tempo Real (9 Etapas)</h3>
+                </div>
+                <div class="cs-stages-list" id="cs-stages-list"></div>
+              </div>
+
+              <div class="cs-card">
+                <div class="cs-card-head">
+                  <h3>🔥 Ranking de Virais (Etapas 01–02)</h3>
+                </div>
+                <div class="cs-virals-list" id="cs-virals-list">
+                  <div class="et-empty-small">Os virais ranqueados aparecerão aqui após a Etapa 02.</div>
+                </div>
+              </div>
+
+              <div class="cs-card">
+                <div class="cs-card-head">
+                  <h3>📝 Roteiro / 4 Páginas (Etapa 04)</h3>
+                </div>
+                <div id="cs-script-preview">
+                  <div class="et-empty-small">O roteiro ou as 4 páginas do carrossel aparecerão aqui na Etapa 04.</div>
+                </div>
+              </div>
+
+              <div class="cs-card">
+                <div class="cs-card-head">
+                  <h3>🖥️ Atividade ao Vivo</h3>
+                </div>
+                <div class="cs-log-box" id="cs-log-box">
+                  <div class="cs-log-line">Defina o formato e clique em <b>▶ Iniciar Produção Sob Demanda</b>.</div>
+                </div>
+              </div>
+            </aside>
+          </div>
+        </section>
       </div>
     </main>
 
@@ -1017,6 +1251,7 @@
   <script src="productivity-ui.js"></script>
   <script src="app-builder.js"></script>
   <script src="extra-tools-ui.js"></script>
+  <script src="content-studio-ui.js"></script>
   <script src="design-upgrade.js"></script>
   <script src="ratel-2-0-scenes.js"></script>
   <script src="ratel-2-0-fx.js"></script>

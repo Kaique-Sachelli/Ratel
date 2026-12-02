@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, dialog, powerMonitor, Tray, Menu, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, powerMonitor, Tray, Menu, screen, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -7,6 +7,8 @@ const { pathToFileURL } = require('url');
 const { execFile, spawn } = require('child_process');
 const { LlamaEngine } = require('./llama-engine');
 const { createDesktopNotifier } = require('./desktop-notifier');
+const { createContentStudio } = require('./content-studio');
+const { createMobileServer } = require('./content-studio-mobile');
 const {
   buildWeightedStage1Prompt,
   runThreeStageImagePipeline,
@@ -749,7 +751,7 @@ async function postChatRequest(candidates, bodyObj, signal) {
 }
 
 ipcMain.on('ollama:chat-stream', async (event, payload) => {
-  const { requestId, host: customHost, model, messages, think, temperature, numPredict } = payload || {};
+  const { requestId, host: customHost, model, messages, think, temperature, numPredict, numCtx } = payload || {};
   const { candidates } = resolveCandidateHosts(customHost);
   const ctrl = new AbortController();
   activeStreams.set(requestId, ctrl);
@@ -807,6 +809,7 @@ ipcMain.on('ollama:chat-stream', async (event, payload) => {
   const optionsObj = {};
   if (typeof temperature === 'number') optionsObj.temperature = temperature;
   if (typeof numPredict === 'number' && numPredict > 0) optionsObj.num_predict = Math.floor(numPredict);
+  if (typeof numCtx === 'number' && numCtx > 0) optionsObj.num_ctx = Math.floor(numCtx);
   const hasOptions = Object.keys(optionsObj).length > 0;
 
   try {
@@ -2847,9 +2850,92 @@ app.on('before-quit', () => {
     killProcessTree(neuralTtsProc.pid);
     neuralTtsProc = null;
   }
+  contentStudioMobile?.stop?.().catch(() => {});
 });
 
 let mainWindow = null;
+const contentStudio = createContentStudio({
+  userDataDir: app.getPath('userData'),
+  BrowserWindow,
+  clipboard,
+  emitState: (snapshot) => {
+    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents && !mainWindow.webContents.isDestroyed()) {
+      mainWindow.webContents.send('content-studio:changed', {
+        ...snapshot,
+        mobile: contentStudioMobile ? contentStudioMobile.status() : { running: false }
+      });
+    }
+  }
+});
+const contentStudioMobile = createMobileServer(contentStudio);
+
+ipcMain.handle('content-studio:load', () => ({
+  ok: true,
+  ...contentStudio.getSnapshot(),
+  mobile: contentStudioMobile.status()
+}));
+ipcMain.handle('content-studio:save-config', (_e, patch) => ({
+  ok: true,
+  config: contentStudio.saveConfig(patch || {}),
+  mobile: contentStudioMobile.status()
+}));
+ipcMain.handle('content-studio:start', (_e, overrides) => {
+  contentStudio.startPipeline(overrides || {}).catch(() => {});
+  return { ok: true, ...contentStudio.getSnapshot(), mobile: contentStudioMobile.status() };
+});
+ipcMain.handle('content-studio:pause', () => ({ ok: true, ...contentStudio.pause(), mobile: contentStudioMobile.status() }));
+ipcMain.handle('content-studio:resume', () => ({ ok: true, ...contentStudio.resume(), mobile: contentStudioMobile.status() }));
+ipcMain.handle('content-studio:cancel', () => ({ ok: true, ...contentStudio.cancel(), mobile: contentStudioMobile.status() }));
+ipcMain.handle('content-studio:approve', () => ({ ...contentStudio.approveDeliverable(), mobile: contentStudioMobile.status() }));
+ipcMain.handle('content-studio:open-gemini', (_e, payload) => {
+  const prompt = typeof payload === 'string' ? payload : (payload?.prompt || '');
+  return contentStudio.openGeminiWindow(prompt);
+});
+ipcMain.handle('content-studio:pick-audio', async () => {
+  const res = await dialog.showOpenDialog(mainWindow || undefined, {
+    title: 'Selecionar gravação de voz real',
+    properties: ['openFile'],
+    filters: [{ name: 'Áudio', extensions: ['wav', 'mp3', 'm4a', 'ogg', 'flac'] }]
+  });
+  if (res.canceled || !res.filePaths?.length) return { ok: false, canceled: true };
+  return { ok: true, path: res.filePaths[0] };
+});
+ipcMain.handle('content-studio:pick-output-dir', async () => {
+  const res = await dialog.showOpenDialog(mainWindow || undefined, {
+    title: 'Escolher pasta de saída do Estúdio de Conteúdo',
+    properties: ['openDirectory', 'createDirectory']
+  });
+  if (res.canceled || !res.filePaths?.length) return { ok: false, canceled: true };
+  return { ok: true, path: res.filePaths[0] };
+});
+ipcMain.handle('content-studio:open-folder', async (_e, folderPath) => {
+  if (!folderPath || !fs.existsSync(folderPath)) return { ok: false };
+  await shell.openPath(folderPath);
+  return { ok: true };
+});
+ipcMain.handle('content-studio:open-file', async (_e, filePath) => {
+  if (!filePath || !fs.existsSync(filePath)) return { ok: false };
+  await shell.openPath(filePath);
+  return { ok: true };
+});
+ipcMain.handle('content-studio:mobile-start', async (_e, port) => {
+  try {
+    const st = await contentStudioMobile.start(port || 4789);
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('content-studio:changed', { ...contentStudio.getSnapshot(), mobile: st });
+    }
+    return st;
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Erro ao iniciar controle mobile.' };
+  }
+});
+ipcMain.handle('content-studio:mobile-stop', async () => {
+  const st = await contentStudioMobile.stop();
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('content-studio:changed', { ...contentStudio.getSnapshot(), mobile: st });
+  }
+  return st;
+});
 const desktopNotifier = createDesktopNotifier({
   app,
   BrowserWindow,

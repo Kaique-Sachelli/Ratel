@@ -238,6 +238,9 @@
         <button type="button" class="r2-dock-item" data-r2-dock="extras" data-advanced-only aria-label="Funções Extras">
           <span>⚡</span><span class="r2-dock-tip">Funções Extras & Vídeo</span>
         </button>
+        <button type="button" class="r2-dock-item" data-r2-dock="content" data-advanced-only aria-label="Estúdio de Conteúdo IA">
+          <span>🎥</span><span class="r2-dock-tip">Estúdio de Conteúdo (Ratel + Gemini)</span>
+        </button>
         <span class="r2-dock-sep" aria-hidden="true"></span>
         <button type="button" class="r2-dock-item" data-r2-dock="memory" aria-label="Memórias">
           <span>🧠</span><span class="r2-dock-tip">Memórias</span>
@@ -313,6 +316,11 @@
           root.RatelToggleDark();
         }
         setTimeout(() => root.RatelExtraTools?.open?.('converter'), 40);
+      } else if (action === 'content') {
+        if (document.documentElement.dataset.mode !== 'advanced' && typeof root.RatelToggleDark === 'function') {
+          root.RatelToggleDark();
+        }
+        setTimeout(() => root.RatelExtraTools?.open?.('content'), 40);
       } else if (action === 'memory') {
         document.querySelector('[data-memory="open"]')?.click();
       } else if (action === 'tools') {

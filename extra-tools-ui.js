@@ -126,6 +126,7 @@
     });
     const sections = {
       converter: el('et-sec-converter'),
+      content: el('et-sec-content'),
       video: el('et-sec-video'),
       optimizer: el('et-sec-optimizer'),
       inspector: el('et-sec-inspector')
