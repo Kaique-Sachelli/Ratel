@@ -134,3 +134,22 @@ test('processo principal salva o histórico e integra memórias nos canais reais
   const result=await handlers.get('memory:context')({}, {query:'RAM do notebook',chatId:'novo'});
   assert.ok(result.text.includes('8 GB'));
 });
+
+test('curador decide o que é importante salvar e ignora saudações/testes descartáveis', t => {
+  const f = fixture(t);
+  f.store.sync([
+    chat('trivial-1', 'Bom dia', 'Bom dia! Como posso ajudar?'),
+    chat('trivial-2', 'Testes', 'Tudo funcionando.'),
+    chat('trivial-3', 'Ok, obrigado!', 'Por nada!'),
+    chat('food-1', 'Gosto muito de comida japonesa, principalmente salmão e sushi.', 'Anotado!'),
+    chat('dev-1', 'Meu projeto Ratel roda em Electron e JavaScript.', 'Perfeito.')
+  ]);
+
+  const entries = f.store.list().entries;
+  assert.equal(entries.length, 2, 'Deve salvar apenas as 2 memórias relevantes e ignorar as 3 triviais');
+  const food = entries.find(e => e.chatId === 'food-1');
+  const dev = entries.find(e => e.chatId === 'dev-1');
+  assert.equal(food.group, 'Comida');
+  assert.equal(dev.group, 'Programação');
+  assert.ok(!food.title.includes(food.id), 'Título deve ser representativo e sem hash');
+});

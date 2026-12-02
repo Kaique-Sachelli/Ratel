@@ -25,12 +25,17 @@ const TEMP_MODES = {
   criativo: { label: 'Criativo', temp: 0.9, desc: 'Modo Criativo (temperatura 0.9): ideal para ideias e redação.' }
 };
 
+const EFFORT_ORDER = ['baixo', 'medio', 'alto', 'maximo'];
 const EFFORT_MODES = {
   baixo: {
     id: 'baixo',
+    idx: 0,
     icon: '⚡',
     label: 'Baixo',
     short: '4K',
+    c1: '#4fa8ff',
+    c2: '#2563eb',
+    glow: 'rgba(79, 168, 255, 0.48)',
     numCtx: 4096,
     numPredict: 640,
     maxHistory: 8,
@@ -40,9 +45,13 @@ const EFFORT_MODES = {
   },
   medio: {
     id: 'medio',
+    idx: 1,
     icon: '⚖️',
     label: 'Médio',
     short: '8K',
+    c1: '#f5b027',
+    c2: '#d97706',
+    glow: 'rgba(245, 176, 39, 0.48)',
     numCtx: 8192,
     numPredict: 1536,
     maxHistory: 16,
@@ -52,9 +61,13 @@ const EFFORT_MODES = {
   },
   alto: {
     id: 'alto',
+    idx: 2,
     icon: '🔥',
     label: 'Alto',
     short: '16K',
+    c1: '#ff7a29',
+    c2: '#ef4444',
+    glow: 'rgba(255, 122, 41, 0.52)',
     numCtx: 16384,
     numPredict: 3072,
     maxHistory: 24,
@@ -64,17 +77,185 @@ const EFFORT_MODES = {
   },
   maximo: {
     id: 'maximo',
+    idx: 3,
     icon: '🧠',
-    label: 'Máximo',
+    label: 'Extra alto',
     short: '32K',
+    c1: '#ff3b74',
+    c2: '#a855f7',
+    glow: 'rgba(255, 59, 116, 0.58)',
     numCtx: 32768,
     numPredict: 6144,
     maxHistory: 32,
     forceThink: true,
     promptHint: 'Faça uma análise exaustiva passo a passo, verifique casos extremos e entregue a melhor resposta possível.',
-    desc: 'Profundidade máxima + raciocínio extenso · 32K tok (pode usar RAM)'
+    desc: 'Profundidade máxima + raciocínio extenso · 32K tok'
   }
 };
+
+let effortAudioCtx = null;
+function playEffortTick(stepIdx) {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!effortAudioCtx || effortAudioCtx.state === 'closed') effortAudioCtx = new AudioCtx();
+    if (effortAudioCtx.state === 'suspended') effortAudioCtx.resume().catch(() => {});
+    const now = effortAudioCtx.currentTime;
+    const freqs = [340, 440, 560, 720];
+    const f = freqs[stepIdx] || 440;
+    const osc = effortAudioCtx.createOscillator();
+    const gain = effortAudioCtx.createGain();
+    osc.type = stepIdx === 3 ? 'triangle' : 'sine';
+    osc.frequency.setValueAtTime(f, now);
+    osc.frequency.exponentialRampToValueAtTime(f * 1.25, now + 0.045);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.055, now + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.0006, now + 0.085);
+    osc.connect(gain);
+    gain.connect(effortAudioCtx.destination);
+    osc.start(now);
+    osc.stop(now + 0.09);
+  } catch (_) {}
+}
+
+function spawnEffortSparks(trackEl, normPos, color) {
+  if (!trackEl) return;
+  const w = trackEl.clientWidth || 278;
+  const x = 20 + (w - 40) * normPos;
+  for (let i = 0; i < 9; i++) {
+    const sp = document.createElement('span');
+    sp.className = 'effort-spark';
+    const ang = (i / 9) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
+    const dist = 18 + Math.random() * 24;
+    sp.style.left = `${x.toFixed(1)}px`;
+    sp.style.setProperty('--dx', `${(Math.cos(ang) * dist).toFixed(1)}px`);
+    sp.style.setProperty('--dy', `${(Math.sin(ang) * dist).toFixed(1)}px`);
+    if (color) sp.style.setProperty('--eff-c1', color);
+    trackEl.appendChild(sp);
+    setTimeout(() => sp.remove(), 480);
+  }
+}
+
+function setEffortLevel(id, { animate = true, silent = false } = {}) {
+  if (!EFFORT_MODES[id]) return;
+  const changed = S.effortMode !== id;
+  S.effortMode = id;
+  const eff = EFFORT_MODES[id];
+  if (typeof eff.forceThink === 'boolean') S.think = eff.forceThink;
+  save();
+  renderThinkAndCompareButtons();
+  renderTokenMeter();
+  if (changed && animate) {
+    const titleEl = $('#effort-pop-title');
+    const thumbEl = $('#effort-thumb');
+    const trackEl = $('#effort-track');
+    if (titleEl) {
+      titleEl.classList.remove('pop');
+      void titleEl.offsetWidth;
+      titleEl.classList.add('pop');
+    }
+    if (thumbEl) {
+      thumbEl.classList.remove('snap-bump');
+      void thumbEl.offsetWidth;
+      thumbEl.classList.add('snap-bump');
+    }
+    if (trackEl) spawnEffortSparks(trackEl, eff.idx / 3, eff.c1);
+    if (!silent) playEffortTick(eff.idx);
+  }
+}
+
+function initEffortSliderWidget(effortMenu) {
+  if (!effortMenu || effortMenu.dataset.bound === 'true') return;
+  effortMenu.dataset.bound = 'true';
+  effortMenu.innerHTML = `
+    <div class="effort-head">
+      <div class="effort-title" id="effort-pop-title">Médio</div>
+      <button type="button" class="effort-sub" id="effort-pop-sub" title="Trocar modelo de IA">qwen3.5:4b · 8K tok ›</button>
+    </div>
+    <div class="effort-track-wrap">
+      <div class="effort-track" id="effort-track" role="slider" tabindex="0" aria-label="Nível de esforço da IA" aria-valuemin="0" aria-valuemax="3" aria-valuenow="1">
+        <div class="effort-fill" id="effort-fill"></div>
+        <div class="effort-dots" id="effort-dots"><i></i><i></i><i></i><i></i></div>
+        <div class="effort-thumb" id="effort-thumb"></div>
+      </div>
+    </div>
+    <div class="effort-desc" id="effort-pop-desc"></div>
+  `;
+
+  const track = effortMenu.querySelector('#effort-track');
+  const subBtn = effortMenu.querySelector('#effort-pop-sub');
+
+  subBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    effortMenu.hidden = true;
+    const m = $('#menu');
+    if (m) m.hidden = false;
+  });
+
+  let dragging = false;
+
+  const ratioFromClientX = (clientX) => {
+    const rect = track.getBoundingClientRect();
+    const usable = Math.max(1, rect.width - 40);
+    return Math.max(0, Math.min(1, (clientX - rect.left - 20) / usable));
+  };
+
+  const applyDragPos = (clientX, commitSnap = false) => {
+    const ratio = ratioFromClientX(clientX);
+    const nearestIdx = Math.max(0, Math.min(3, Math.round(ratio * 3)));
+    const nextId = EFFORT_ORDER[nearestIdx];
+    const eff = EFFORT_MODES[nextId];
+
+    // Durante arrasto acompanha o ponteiro suavemente; ao soltar encaixa na marca
+    const visualP = commitSnap ? nearestIdx / 3 : ratio;
+    track.style.setProperty('--eff-p', visualP.toFixed(4));
+    effortMenu.style.setProperty('--eff-c1', eff.c1);
+    effortMenu.style.setProperty('--eff-c2', eff.c2);
+    effortMenu.style.setProperty('--eff-glow', eff.glow);
+    effortMenu.dataset.level = eff.id;
+
+    if (S.effortMode !== nextId) {
+      setEffortLevel(nextId, { animate: true });
+      if (!commitSnap) track.style.setProperty('--eff-p', visualP.toFixed(4));
+    } else if (commitSnap) {
+      track.style.setProperty('--eff-p', (nearestIdx / 3).toFixed(4));
+    }
+  };
+
+  track.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    dragging = true;
+    track.classList.add('dragging');
+    try { track.setPointerCapture(e.pointerId); } catch (_) {}
+    applyDragPos(e.clientX, false);
+  });
+
+  track.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    applyDragPos(e.clientX, false);
+  });
+
+  const finishDrag = (e) => {
+    if (!dragging) return;
+    dragging = false;
+    track.classList.remove('dragging');
+    try { track.releasePointerCapture(e.pointerId); } catch (_) {}
+    applyDragPos(e.clientX, true);
+  };
+  track.addEventListener('pointerup', finishDrag);
+  track.addEventListener('pointercancel', finishDrag);
+
+  track.addEventListener('keydown', (e) => {
+    const curIdx = getActiveEffort().idx;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      setEffortLevel(EFFORT_ORDER[Math.min(3, curIdx + 1)], { animate: true });
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      setEffortLevel(EFFORT_ORDER[Math.max(0, curIdx - 1)], { animate: true });
+    }
+  });
+}
 
 const SLASH_COMMANDS = [
   {
@@ -668,27 +849,40 @@ function renderThinkAndCompareButtons() {
   }
 
   const effortBtn = $('#effort-btn');
-  const effortIcon = $('#effort-icon');
   const effortLbl = $('#effort-lbl');
   const effortMenu = $('#menu-effort');
   const eff = getActiveEffort();
   if (effortBtn && effortLbl) {
-    if (effortIcon) effortIcon.textContent = eff.icon;
-    effortLbl.textContent = `Esforço: ${eff.label}`;
+    effortLbl.textContent = eff.label;
     effortBtn.classList.toggle('on', eff.id !== 'medio');
+    effortBtn.style.setProperty('--eff-c1', eff.c1);
+    effortBtn.style.setProperty('--eff-glow', eff.glow);
     effortBtn.title = `Nível de esforço: ${eff.label} — ${eff.desc}`;
   }
   if (effortMenu) {
-    effortMenu.innerHTML =
-      `<div class="m-sec"><span>Nível de Esforço da IA</span></div>` +
-      Object.values(EFFORT_MODES)
-        .map(
-          (item) =>
-            `<button type="button" class="opt${item.id === eff.id ? ' on' : ''}" data-act="pickeffort" data-effort="${item.id}">` +
-            `<span>${item.icon} <strong>${item.label}</strong> <small style="opacity:.7">(${item.short})</small><br><small style="color:var(--mu);font-size:11px">${item.desc}</small></span>` +
-            `</button>`
-        )
-        .join('');
+    initEffortSliderWidget(effortMenu);
+    effortMenu.style.setProperty('--eff-c1', eff.c1);
+    effortMenu.style.setProperty('--eff-c2', eff.c2);
+    effortMenu.style.setProperty('--eff-glow', eff.glow);
+    effortMenu.dataset.level = eff.id;
+
+    const popTitle = effortMenu.querySelector('#effort-pop-title');
+    const popSub = effortMenu.querySelector('#effort-pop-sub');
+    const popDesc = effortMenu.querySelector('#effort-pop-desc');
+    const track = effortMenu.querySelector('#effort-track');
+    const dots = effortMenu.querySelectorAll('#effort-dots i');
+    if (popTitle) popTitle.textContent = eff.label;
+    if (popSub) {
+      const mLabel = typeof model === 'function' ? getModelDisplayName(model()) : (S.model || 'qwen3.5:4b');
+      popSub.textContent = `${mLabel} · ${eff.short} tok ›`;
+    }
+    if (popDesc) popDesc.textContent = eff.desc;
+    if (track && !track.classList.contains('dragging')) {
+      track.style.setProperty('--eff-p', (eff.idx / 3).toFixed(4));
+      track.setAttribute('aria-valuenow', String(eff.idx));
+      track.setAttribute('aria-valuetext', eff.label);
+    }
+    dots.forEach((d, idx) => d.classList.toggle('passed', idx <= eff.idx));
   }
 
   const voiceBtn = $('#voice-btn');
@@ -1617,7 +1811,7 @@ function dispatchModelStream(options) {
   let cancelled = false;
   let stop = null;
   const activeConversation = cur();
-  const isAnon = Boolean(anonMode || activeConversation?.anonymous);
+  const isAnon = Boolean((typeof anonMode !== 'undefined' && anonMode) || activeConversation?.anonymous);
   const chatId = activeConversation?.id;
   const question = [...options.messages].reverse().find(m => m.r === 'u')?.t || '';
   (async () => {
@@ -2673,15 +2867,9 @@ const A = {
   pickeffort: (b) => {
     const id = b?.dataset?.effort;
     if (!id || !EFFORT_MODES[id]) return;
-    S.effortMode = id;
-    const eff = EFFORT_MODES[id];
-    if (typeof eff.forceThink === 'boolean') S.think = eff.forceThink;
-    save();
-    renderThinkAndCompareButtons();
-    renderTokenMeter();
+    setEffortLevel(id, { animate: true });
     const em = $('#menu-effort');
     if (em) em.hidden = true;
-    toast(`${eff.icon} Esforço ${eff.label}: ${eff.desc}.`);
   },
   pick: (b) => {
     if (!S.advancedMode && ProviderManager.isAgentModel(b.dataset.m)) return;

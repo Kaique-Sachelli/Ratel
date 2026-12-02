@@ -33,16 +33,51 @@ function fixture(t) {
   return {root,vault,store,chat,sync,id,file,recycled,advance:()=>{clock+=2500;}};
 }
 
-test('exporta e atualiza uma nota sem duplicação',async t=>{
+test('exporta com nome semântico e grupo dinâmico sem duplicação (sem hash feio)',async t=>{
   const f=fixture(t); await f.sync.reconcile(); const file=f.file();
+  assert.ok(!/^Ratel - [a-f0-9]{64}\.md$/.test(path.basename(file)), 'Não deve usar hash SHA256 como nome do arquivo');
   assert.equal(parseNote(fs.readFileSync(file,'utf8')).id,f.id);
+  assert.ok(fs.existsSync(path.join(f.vault,'Grupos','Hardware e PC.md')), 'Deve criar grupo dinâmico Hardware e PC');
+  assert.ok(fs.readFileSync(path.join(f.vault,'Ratel - Índice.md'),'utf8').includes('[[Hardware e PC]]'));
   f.chat.msgs[1].t='Use Qwen3.5.'; f.store.sync([f.chat]); await f.sync.reconcile();
-  assert.ok(fs.readFileSync(file,'utf8').includes('Qwen3.5'));
-  await f.sync.reconcile(); assert.equal(fs.readdirSync(f.vault).filter(n=>/^Ratel - [a-f0-9]{64}\.md$/.test(n)).length,1);
+  assert.ok(fs.readFileSync(f.file(),'utf8').includes('Qwen3.5'));
+  await f.sync.reconcile();
+  const groupFiles=fs.readdirSync(path.join(f.vault,'Memorias','Hardware e PC')).filter(n=>n.endsWith('.md'));
+  assert.equal(groupFiles.length,1);
+});
+
+test('cria grupo Comida dinamicamente só quando necessário e remove grupo vazio ao excluir',async t=>{
+  const f=fixture(t);
+  const foodChat={id:'chat-food',title:'Jantar',msgs:[{r:'u',t:'Minha comida favorita é risoto de cogumelos com queijo parmesão.'},{r:'a',t:'Ótima escolha! Anotado.'}]};
+  f.store.sync([f.chat,foodChat]);
+  await f.sync.reconcile();
+
+  const foodHub=path.join(f.vault,'Grupos','Comida.md');
+  assert.ok(fs.existsSync(foodHub), 'Grupo Comida deve ser criado ao falar sobre comida');
+  assert.ok(fs.readFileSync(foodHub,'utf8').includes('[['), 'Hub Comida deve ligar às memórias do grupo');
+  assert.ok(fs.readFileSync(path.join(f.vault,'Ratel - Índice.md'),'utf8').includes('[[Comida]]'));
+
+  const foodEntry=f.store.data.entries.find(e=>e.chatId==='chat-food');
+  assert.equal(foodEntry.group,'Comida');
+  f.store.remove(foodEntry.id);
+  await f.sync.reconcile();
+  assert.equal(fs.existsSync(foodHub),false,'Grupo Comida vazio deve ser removido quando não há mais memórias');
+});
+
+test('migra automaticamente nota legada "Ratel - <hash>.md" para nome semântico e grupo',async t=>{
+  const f=fixture(t);
+  const entry=f.store.data.entries[0];
+  const legacyName=`Ratel - ${entry.id}.md`;
+  const legacyFile=path.join(f.vault,legacyName);
+  fs.writeFileSync(legacyFile,renderNote(entry),'utf8');
+  await f.sync.reconcile();
+  assert.equal(fs.existsSync(legacyFile),false,'Arquivo legado com hash deve ser migrado');
+  assert.ok(f.file().includes(path.join('Memorias','Hardware e PC')));
+  assert.equal(parseNote(fs.readFileSync(f.file(),'utf8')).id,entry.id);
 });
 test('edição no Obsidian persiste e não é substituída pelo histórico',async t=>{
   const f=fixture(t); await f.sync.reconcile();
-  let text=fs.readFileSync(f.file(),'utf8').replace('8 GB','16 GB'); fs.writeFileSync(f.file(),text);
+  let text=fs.readFileSync(f.file(),'utf8').replaceAll('8 GB','16 GB'); fs.writeFileSync(f.file(),text);
   assert.equal((await f.sync.reconcile()).changed,true);
   f.store.sync([f.chat]);
   assert.ok(f.store.data.entries[0].manual);
@@ -72,7 +107,7 @@ test('renomear nota preserva caminho escolhido no Obsidian',async t=>{
 });
 test('conflito mantém cópia do Ratel e aplica edição do Obsidian',async t=>{
   const f=fixture(t); await f.sync.reconcile();
-  fs.writeFileSync(f.file(),fs.readFileSync(f.file(),'utf8').replace('8 GB','32 GB'));
+  fs.writeFileSync(f.file(),fs.readFileSync(f.file(),'utf8').replaceAll('8 GB','32 GB'));
   f.chat.msgs[1].t='Esta resposta mudou no Ratel.'; f.store.sync([f.chat]); await f.sync.reconcile();
   const conflicts=fs.readdirSync(path.join(f.vault,'Conflitos Ratel'));
   assert.equal(conflicts.length,1);
@@ -127,7 +162,7 @@ test('sincronização automática detecta edição sem abrir a tela de memórias
     await manager.start();
     const manifest=JSON.parse(fs.readFileSync(path.join(f.vault,'.ratel-sync.json'),'utf8'));
     const file=path.join(f.vault,manifest.records[f.id].file);
-    fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace('8 GB','64 GB'));
+    fs.writeFileSync(file,fs.readFileSync(file,'utf8').replaceAll('8 GB','64 GB'));
     await new Promise(resolve=>setTimeout(resolve,3300));
     const saved=JSON.parse(fs.readFileSync(path.join(f.root,'ratel-memories.json'),'utf8'));
     assert.ok(saved.entries[0].summary.includes('64 GB'));

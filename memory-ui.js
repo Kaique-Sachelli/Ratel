@@ -30,7 +30,8 @@
           ? `${vault.path} · ${vault.error ? 'Pendente: ' + vault.error : 'Sincronização automática a cada 3 segundos'}`
           : 'Desconectado. As notas existentes continuam no cofre.';
       }
-      status(`${result.total} lembranças salvas · ${result.matched} encontradas`);
+      const grpCount = Array.isArray(result.groups) ? result.groups.length : 0;
+      status(`${result.total} lembranças relevantes · ${grpCount} grupo${grpCount === 1 ? '' : 's'} · ${result.matched} encontradas`);
       const list = element('memory-list');
       list.replaceChildren();
       if (!result.entries.length) {
@@ -39,10 +40,11 @@
       }
       for (const memory of result.entries) {
         const card = document.createElement('article'); card.className = 'memory-card';
-        const title = document.createElement('strong'); title.textContent = memory.title;
+        const title = document.createElement('strong');
+        title.textContent = (memory.group ? `[${memory.group}] ` : '') + memory.title;
         const text = document.createElement('p'); text.textContent = memory.summary;
         const footer = document.createElement('div'); footer.className = 'memory-card-footer';
-        const date = document.createElement('small'); date.textContent = (memory.pinned?'★ Fixada · ':'')+(memory.manual?'Editada por você · ':'')+'Origem: '+memory.title+' · mensagem '+(Number(memory.sourceIndex)+1)+' · '+new Date(memory.updatedAt).toLocaleString('pt-BR');
+        const date = document.createElement('small'); date.textContent = (memory.pinned?'★ Fixada · ':'')+(memory.manual?'Editada por você · ':'')+(memory.curatedBy==='ai'?'Curada pela IA · ':'')+'Grupo: '+(memory.group||'Geral')+' · '+new Date(memory.updatedAt).toLocaleString('pt-BR');
         const source = document.createElement('button'); source.type = 'button'; source.className = 'ghost'; source.textContent = 'Abrir conversa';
         source.disabled = !S.chats.some(chat => chat.id === memory.chatId);
         source.addEventListener('click', () => { element('ov-memory').hidden = true; openChat(memory.chatId); });

@@ -137,11 +137,12 @@
                   <span id="temp-lbl">Equilibrado</span>
                 </button>
                 <div class="pw" id="pw-effort">
-                  <button class="think-btn" id="effort-btn" data-act="menueffort" type="button" aria-haspopup="true" title="Nível de esforço da IA (define contexto em tokens, raciocínio e profundidade)">
-                    <span id="effort-icon" aria-hidden="true">⚖️</span>
-                    <span id="effort-lbl">Esforço: Médio</span>
+                  <button class="think-btn effort-trigger" id="effort-btn" data-act="menueffort" type="button" aria-haspopup="true" title="Nível de esforço da IA (clique ou arraste o controle)">
+                    <span class="effort-dot" id="effort-dot" aria-hidden="true"></span>
+                    <span class="effort-prefix">Esforço</span>
+                    <span id="effort-lbl">Médio</span>
                   </button>
-                  <div class="menu" id="menu-effort" hidden></div>
+                  <div class="menu effort-popover" id="menu-effort" hidden></div>
                 </div>
                 <button class="think-btn" id="cmp-btn" data-act="togglecmp" type="button" title="Comparar respostas de duas IAs lado a lado">
                   <span class="d l" id="cmp-dot"></span>
@@ -188,9 +189,7 @@
           <button class="chip" data-advanced-only hidden data-act="openmapsprospector">📍 Prospectar Clientes (Maps)</button>
           <button class="chip" data-act="toggleanon">🕶️ Conversa Anônima</button>
           <button class="chip" data-advanced-only hidden data-act="openextras">⚡ Conversor de Arquivos</button>
-          <button class="chip" data-act="startimg">Gerar uma imagem</button>
           <button class="chip" data-advanced-only hidden data-act="launch">Lançar Claude Code</button>
-          <button class="chip" data-act="startcmp">Comparar duas IAs</button>
           <button class="chip" data-act="chip" data-v="Resuma este texto em poucos pontos: ">Resumir um texto</button>
           <button class="chip" data-act="newproj">Novo projeto</button>
         </div>
