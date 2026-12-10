@@ -436,7 +436,7 @@
 
     const historyLimit = typeof maxHistory === 'number' && maxHistory > 0 ? maxHistory : 16;
     const history = (messages || [])
-      .filter((m) => m && typeof m.t === 'string' && (m.t.trim() || (m.files && m.files.length)) && !m.err)
+      .filter((m) => m && m.r !== 'checkpoint' && typeof m.t === 'string' && (m.t.trim() || (m.files && m.files.length)) && !m.err)
       .slice(-historyLimit)
       .map((m) => {
         const msgObj = {

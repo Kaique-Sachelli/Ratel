@@ -406,10 +406,10 @@ class LlamaEngine {
   touchIdleTimer() {
     this.lastUsedAt = Date.now();
     if (this.idleTimer) clearTimeout(this.idleTimer);
-    // Descarrega após 30 minutos de inatividade para economizar VRAM
+    const timeoutMs = Math.max(60 * 1000, Number(this.idleTimeoutMs) || (3 * 60 * 1000));
     this.idleTimer = setTimeout(() => {
       this.unload().catch(() => {});
-    }, 30 * 60 * 1000);
+    }, timeoutMs);
     if (typeof this.idleTimer.unref === 'function') {
       this.idleTimer.unref();
     }
@@ -570,6 +570,7 @@ class LlamaEngine {
     let buffer = '';
     let promptTokens = 0;
     let completionTokens = 0;
+    let finishReason = '';
 
     while (true) {
       const { value, done } = await reader.read();
@@ -591,6 +592,9 @@ class LlamaEngine {
             if (typeof parsed.usage.completion_tokens === 'number') completionTokens = parsed.usage.completion_tokens;
           }
           const choice = Array.isArray(parsed.choices) ? parsed.choices[0] : null;
+          if (choice && typeof choice.finish_reason === 'string' && choice.finish_reason) {
+            finishReason = choice.finish_reason;
+          }
           const delta = (choice && choice.delta) || {};
           const content = typeof delta.content === 'string' ? delta.content : '';
           const thinking = typeof delta.reasoning_content === 'string' ? delta.reasoning_content : '';
@@ -605,7 +609,8 @@ class LlamaEngine {
       onDone({
         promptTokens,
         completionTokens,
-        totalTokens: promptTokens + completionTokens
+        totalTokens: promptTokens + completionTokens,
+        doneReason: finishReason || 'stop'
       });
     }
   }

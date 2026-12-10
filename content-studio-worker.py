@@ -402,13 +402,71 @@ def cmd_synthesize_narration(payload):
     }
 
 
+def cmd_analyze_style_references(payload):
+    image_paths = [str(p) for p in (payload.get("imagePaths") or []) if p and Path(p).exists()]
+    if not image_paths:
+        return {"ok": False, "error": "Nenhuma imagem de referência encontrada."}
+
+    dark_count = 0
+    light_count = 0
+    accents = []
+    ratios = []
+
+    for p in image_paths[:8]:
+        try:
+            im = Image.open(p).convert("RGB")
+            ratios.append(f"{im.width}x{im.height}")
+            small = im.resize((96, 96), Image.Resampling.BILINEAR)
+            arr = np.asarray(small, dtype=np.float32)
+            # Luminância média das bordas (fundo)
+            border = np.concatenate([arr[0, :], arr[-1, :], arr[:, 0], arr[:, -1]], axis=0)
+            lum = float(np.mean(0.299 * border[:, 0] + 0.587 * border[:, 1] + 0.114 * border[:, 2]))
+            if lum < 128:
+                dark_count += 1
+            else:
+                light_count += 1
+
+            # Extrai pixels saturados como cores de acento reais dos posts
+            flat = arr.reshape(-1, 3)
+            mx = flat.max(axis=1)
+            mn = flat.min(axis=1)
+            sat = (mx - mn) / np.maximum(mx, 1.0)
+            vivid = flat[(sat > 0.42) & (mx > 75)]
+            if len(vivid) > 20:
+                quant = (vivid // 32) * 32 + 16
+                uniq, counts = np.unique(quant.astype(np.int32), axis=0, return_counts=True)
+                top_idx = np.argsort(-counts)[:2]
+                for idx in top_idx:
+                    r, g, b = [int(min(255, max(0, v))) for v in uniq[idx]]
+                    hx = f"#{r:02X}{g:02X}{b:02X}"
+                    if hx not in accents:
+                        accents.append(hx)
+        except Exception:
+            continue
+
+    dominant_mode = "hybrid" if (dark_count > 0 and light_count > 0) else ("dark" if dark_count >= light_count else "light")
+    summary = (
+        f"Analisadas {len(image_paths)} artes do Drive ({dark_count} dark, {light_count} light). "
+        f"Cores de destaque detectadas: {', '.join(accents[:5]) if accents else '#3E7BFA, #DC2626'}."
+    )
+    return {
+        "ok": True,
+        "dominantMode": dominant_mode,
+        "darkCount": dark_count,
+        "lightCount": light_count,
+        "accentColors": accents[:6],
+        "dimensions": ratios[:6],
+        "summary": summary,
+    }
+
+
 def cmd_generate_editorial_art(payload):
     out_path = Path(payload["outputPath"])
     out_path.parent.mkdir(parents=True, exist_ok=True)
     width = int(payload.get("width") or 1080)
     height = int(payload.get("height") or 1920)
     index = int(payload.get("index") or 0)
-    style = str(payload.get("style") or "cinematic")
+    style = str(payload.get("style") or "prifma_dark")
     accent_sets = [
         ((14, 10, 22), (255, 64, 86), (255, 196, 61)),
         ((10, 18, 28), (56, 189, 248), (244, 63, 94)),
@@ -416,7 +474,13 @@ def cmd_generate_editorial_art(payload):
         ((12, 10, 24), (168, 85, 247), (255, 64, 86)),
     ]
     bg, c1, c2 = accent_sets[index % len(accent_sets)]
-    if style == "minimal":
+    is_light = False
+    if style == "prifma_dark":
+        bg, c1, c2 = ((6, 10, 20), (62, 123, 250), (220, 38, 38))
+    elif style == "prifma_light":
+        bg, c1, c2 = ((248, 250, 252), (30, 64, 175), (220, 38, 38))
+        is_light = True
+    elif style == "minimal":
         bg, c1, c2 = ((16, 15, 18), (232, 163, 23), (242, 239, 233))
 
     y = np.linspace(0, 1, height, dtype=np.float32)[:, None]
@@ -430,18 +494,25 @@ def cmd_generate_editorial_art(payload):
     g2 = np.exp(-(((x - cx2) ** 2 + (y - cy2) ** 2) / 0.22))
 
     arr = np.zeros((height, width, 3), dtype=np.float32)
+    strength1 = 0.14 if is_light else 0.58
+    strength2 = 0.10 if is_light else 0.42
     for ch in range(3):
-        arr[:, :, ch] = bg[ch] + g1 * (c1[ch] - bg[ch]) * 0.65 + g2 * (c2[ch] - bg[ch]) * 0.48
+        arr[:, :, ch] = bg[ch] + g1 * (c1[ch] - bg[ch]) * strength1 + g2 * (c2[ch] - bg[ch]) * strength2
     arr = np.clip(arr, 0, 255).astype(np.uint8)
     img = Image.fromarray(arr, mode="RGB")
 
     draw = ImageDraw.Draw(img, "RGBA")
-    # Grade sutil e anéis geométricos editoriais
-    step = max(64, width // 12)
-    for gx in range(0, width, step):
-        draw.line([(gx, 0), (gx, height)], fill=(255, 255, 255, 14), width=1)
-    for gy in range(0, height, step):
-        draw.line([(0, gy), (width, gy)], fill=(255, 255, 255, 14), width=1)
+    step = max(56, width // 14)
+    if is_light:
+        # Dot-grid sutil igual aos posts claros da Prifma Core no Drive
+        for gx in range(28, width, step):
+            for gy in range(28, height, step):
+                draw.ellipse([gx - 2, gy - 2, gx + 2, gy + 2], fill=(15, 23, 42, 34))
+    else:
+        for gx in range(0, width, step):
+            draw.line([(gx, 0), (gx, height)], fill=(62, 123, 250, 20), width=1)
+        for gy in range(0, height, step):
+            draw.line([(0, gy), (width, gy)], fill=(62, 123, 250, 20), width=1)
 
     for r_idx in range(3):
         rad = int(min(width, height) * (0.24 + r_idx * 0.11))
@@ -449,11 +520,11 @@ def cmd_generate_editorial_art(payload):
         py = int(height * cy1)
         draw.ellipse(
             [px - rad, py - rad, px + rad, py + rad],
-            outline=(c1[0], c1[1], c1[2], 58 - r_idx * 14),
+            outline=(c1[0], c1[1], c1[2], 32 if is_light else (58 - r_idx * 14)),
             width=3,
         )
 
-    img = img.filter(ImageFilter.GaussianBlur(radius=0.6))
+    img = img.filter(ImageFilter.GaussianBlur(radius=0.5))
     img.save(str(out_path), "PNG")
     return {"ok": True, "path": str(out_path), "width": width, "height": height}
 
@@ -462,30 +533,55 @@ def cmd_render_carousel(payload):
     slides = payload.get("slides") or []
     out_dir = Path(payload.get("outputDir") or ".")
     out_dir.mkdir(parents=True, exist_ok=True)
-    creator = str(payload.get("creatorHandle") or "@ratel.ia").strip()
+    creator = str(payload.get("creatorHandle") or "prifmacore.com").strip()
+    brand_name = str(payload.get("companyName") or "PRIFMA CORE").strip().upper()
+    brand_email = str(payload.get("brandEmail") or "prifmacore@gmail.com").strip()
+    brand_phone = str(payload.get("brandPhone") or "(11) 92624-1726").strip()
+    logo_path = str(payload.get("logoPath") or "").strip()
+    style = str(payload.get("visualStyle") or "prifma_dark").strip()
+    is_light = style == "prifma_light"
+    is_prifma = style in ("prifma_dark", "prifma_light")
+
     width = 1080
     height = 1350
     rendered = []
 
-    pill_font = load_font(28, bold=True)
-    title_font = load_font(74, bold=True)
-    body_font = load_font(42, bold=False)
-    cta_font = load_font(34, bold=True)
-    foot_font = load_font(26, bold=False)
+    pill_font = load_font(26, bold=True)
+    brand_font = load_font(26, bold=True)
+    title_font = load_font(72, bold=True)
+    body_font = load_font(40, bold=False)
+    cta_font = load_font(32, bold=True)
+    foot_font = load_font(25, bold=False)
+
+    logo_img = None
+    if logo_path and Path(logo_path).exists():
+        try:
+            li = Image.open(logo_path).convert("RGBA")
+            li.thumbnail((56, 56), Image.Resampling.LANCZOS)
+            logo_img = li
+        except Exception:
+            logo_img = None
 
     pillar_labels = ["GANCHO", "PROBLEMA", "VIRADA", "CHAMADA"]
-    accent_colors = [
-        (255, 64, 86),
-        (255, 138, 43),
-        (232, 163, 23),
-        (75, 181, 107),
-    ]
+    if is_prifma:
+        accent_colors = [
+            (220, 38, 38),   # Rubi / Alerta (Gancho)
+            (220, 38, 38),   # Rubi (Problema)
+            (62, 123, 250),  # Safira (Virada / Solução)
+            (30, 64, 175) if is_light else (220, 38, 38),  # CTA
+        ]
+    else:
+        accent_colors = [
+            (255, 64, 86),
+            (255, 138, 43),
+            (232, 163, 23),
+            (75, 181, 107),
+        ]
 
     for idx, sl in enumerate(slides[:4]):
         bg_path = sl.get("imagePath") or ""
         if bg_path and Path(bg_path).exists():
             bg = Image.open(bg_path).convert("RGB")
-            # Cover crop para 1080x1350
             ratio = max(width / bg.width, height / bg.height)
             nw, nh = int(bg.width * ratio), int(bg.height * ratio)
             bg = bg.resize((nw, nh), Image.Resampling.LANCZOS)
@@ -494,83 +590,121 @@ def cmd_render_carousel(payload):
             bg = bg.crop((left, top, left + width, top + height))
         else:
             tmp_art = out_dir / f"_bg_{idx+1}.png"
-            cmd_generate_editorial_art({"outputPath": str(tmp_art), "width": width, "height": height, "index": idx})
+            cmd_generate_editorial_art({"outputPath": str(tmp_art), "width": width, "height": height, "index": idx, "style": style})
             bg = Image.open(tmp_art).convert("RGB")
 
-        # Scrim escuro para máxima legibilidade tipográfica no feed do Instagram
         scrim = Image.new("RGBA", (width, height), (0, 0, 0, 0))
         sdraw = ImageDraw.Draw(scrim)
         for y in range(height):
             t = y / height
-            alpha = int(130 + 105 * (t ** 1.3))
-            sdraw.line([(0, y), (width, y)], fill=(8, 7, 12, min(238, alpha)))
+            if is_light:
+                alpha = int(195 + 45 * (t ** 1.1))
+                sdraw.line([(0, y), (width, y)], fill=(248, 250, 252, min(244, alpha)))
+            else:
+                alpha = int(145 + 95 * (t ** 1.25))
+                sdraw.line([(0, y), (width, y)], fill=(6, 10, 20, min(240, alpha)))
 
         canvas = Image.alpha_composite(bg.convert("RGBA"), scrim)
         draw = ImageDraw.Draw(canvas)
 
         accent = accent_colors[idx % len(accent_colors)]
-        margin_x = 92
+        sapphire = (30, 64, 175) if is_light else (62, 123, 250)
+        tx_main = (15, 23, 42, 255) if is_light else (255, 255, 255, 255)
+        tx_sub = (51, 65, 85, 240) if is_light else (226, 232, 240, 235)
+        margin_x = 88
         max_w = width - margin_x * 2
 
-        # Barra superior de progresso das 4 páginas
+        # Cabeçalho editorial Prifma Core (Logo à esquerda + contador 1 / 4 à direita)
+        header_y = 66
+        text_x = margin_x
+        if logo_img is not None:
+            canvas.paste(logo_img, (margin_x, header_y - 8), logo_img)
+            text_x = margin_x + logo_img.width + 16
+        draw.text((text_x, header_y + 6), brand_name, font=brand_font, fill=tx_main)
+        counter_txt = f"{idx + 1} / 4"
+        cb_cnt = draw.textbbox((0, 0), counter_txt, font=brand_font)
+        draw.text((width - margin_x - (cb_cnt[2] - cb_cnt[0]), header_y + 6), counter_txt, font=brand_font, fill=tx_sub)
+
+        # Barra superior de progresso
         seg_w = (max_w - 36) // 4
         for s in range(4):
             sx = margin_x + s * (seg_w + 12)
-            col = (*accent, 255) if s <= idx else (255, 255, 255, 58)
-            draw.rounded_rectangle([sx, 68, sx + seg_w, 76], radius=4, fill=col)
+            col = (*sapphire, 255) if s <= idx else ((15, 23, 42, 35) if is_light else (255, 255, 255, 52))
+            draw.rounded_rectangle([sx, 134, sx + seg_w, 141], radius=4, fill=col)
 
-        # Badge da etapa (01 / 04 · GANCHO)
+        # Badge da etapa
         pillar = str(sl.get("pillar") or pillar_labels[idx % 4]).upper()
         badge_txt = f"0{idx+1} / 04  ·  {pillar}"
         tb = draw.textbbox((0, 0), badge_txt, font=pill_font)
-        bw = (tb[2] - tb[0]) + 42
-        bh = (tb[3] - tb[1]) + 22
+        bw = (tb[2] - tb[0]) + 40
+        bh = (tb[3] - tb[1]) + 20
         draw.rounded_rectangle(
-            [margin_x, 122, margin_x + bw, 122 + bh],
+            [margin_x, 180, margin_x + bw, 180 + bh],
             radius=bh // 2,
-            fill=(accent[0], accent[1], accent[2], 46),
-            outline=(accent[0], accent[1], accent[2], 210),
+            fill=(*accent, 230 if is_light else 48),
+            outline=(*accent, 230),
             width=2,
         )
-        draw.text((margin_x + 21, 130), badge_txt, font=pill_font, fill=(255, 250, 245, 255))
+        draw.text((margin_x + 20, 188), badge_txt, font=pill_font, fill=(255, 255, 255, 255))
 
-        # Título principal (hierarquia forte)
+        # Título principal
         headline = str(sl.get("headline") or sl.get("title") or f"Slide {idx+1}").strip()
         h_lines = wrap_text(draw, headline, title_font, max_w)[:4]
-        cur_y = 260
+        cur_y = 290
         for line in h_lines:
-            draw.text((margin_x, cur_y), line, font=title_font, fill=(255, 255, 255, 255))
-            cur_y += 92
+            draw.text((margin_x, cur_y), line, font=title_font, fill=tx_main)
+            cur_y += 88
 
         # Linha divisória de acento
-        cur_y += 18
+        cur_y += 16
         draw.rounded_rectangle([margin_x, cur_y, margin_x + 128, cur_y + 7], radius=4, fill=(*accent, 255))
-        cur_y += 46
+        cur_y += 44
 
-        # Texto de apoio
+        # Card editorial com borda lateral de acento (identidade dos posts Prifma Core no Drive)
         body = str(sl.get("body") or sl.get("text") or "").strip()
-        b_lines = wrap_text(draw, body, body_font, max_w)[:7]
+        b_lines = wrap_text(draw, body, body_font, max_w - 64)[:7]
+        card_h = max(160, len(b_lines) * 56 + 64)
+        card_fill = (255, 255, 255, 236) if is_light else (15, 23, 42, 205)
+        card_border = (203, 213, 225, 255) if is_light else (62, 123, 250, 90)
+        draw.rounded_rectangle(
+            [margin_x, cur_y, width - margin_x, cur_y + card_h],
+            radius=20,
+            fill=card_fill,
+            outline=card_border,
+            width=2,
+        )
+        draw.rounded_rectangle(
+            [margin_x, cur_y + 18, margin_x + 8, cur_y + card_h - 18],
+            radius=4,
+            fill=(*accent, 255),
+        )
+        by = cur_y + 32
         for line in b_lines:
-            draw.text((margin_x, cur_y), line, font=body_font, fill=(235, 232, 228, 240))
-            cur_y += 58
+            draw.text((margin_x + 34, by), line, font=body_font, fill=tx_sub)
+            by += 56
 
-        # Destaque final / CTA na página 4 ou indicador de deslize nas páginas 1–3
-        footer_y = height - 130
+        # Rodapé Prifma Core (linha azul + prifmacore.com ou card de contato no slide 4)
+        footer_y = height - 124
         if idx < 3:
-            swipe_txt = "Deslize para o lado  →"
-            draw.text((margin_x, footer_y), creator, font=foot_font, fill=(200, 196, 192, 200))
+            draw.line([(margin_x, footer_y - 26), (width - margin_x, footer_y - 26)], fill=(*sapphire, 220), width=3)
+            draw.ellipse([margin_x - 5, footer_y - 31, margin_x + 5, footer_y - 21], fill=(*sapphire, 255))
+            draw.text((margin_x, footer_y), creator, font=foot_font, fill=tx_sub)
+            swipe_txt = "Deslize e entenda  →"
             sw_box = draw.textbbox((0, 0), swipe_txt, font=cta_font)
             draw.text((width - margin_x - (sw_box[2] - sw_box[0]), footer_y - 4), swipe_txt, font=cta_font, fill=(*accent, 255))
         else:
-            cta_box_txt = str(sl.get("ctaBadge") or "Salve · Comente · Compartilhe")
+            contact_txt = f"{brand_email}   ·   {brand_phone}" if is_prifma else str(sl.get("ctaBadge") or "Salve · Comente · Compartilhe")
             draw.rounded_rectangle(
-                [margin_x, footer_y - 24, width - margin_x, footer_y + 48],
+                [margin_x, footer_y - 36, width - margin_x, footer_y + 42],
                 radius=18,
-                fill=(*accent, 235),
+                fill=(*accent, 240),
             )
-            cb = draw.textbbox((0, 0), cta_box_txt, font=cta_font)
+            cb = draw.textbbox((0, 0), contact_txt, font=cta_font)
             cx = (width - (cb[2] - cb[0])) // 2
-            draw.text((cx, footer_y - 6), cta_box_txt, font=cta_font, fill=(14, 12, 16, 255))
+            draw.text((cx, footer_y - 14), contact_txt, font=cta_font, fill=(255, 255, 255, 255))
+            sub_foot = f"{creator}  ·  Salve e compartilhe"
+            sf_box = draw.textbbox((0, 0), sub_foot, font=foot_font)
+            draw.text(((width - (sf_box[2] - sf_box[0])) // 2, footer_y + 58), sub_foot, font=foot_font, fill=tx_sub)
 
         out_file = out_dir / f"carrossel-pagina-{idx+1}.png"
         canvas.convert("RGB").save(str(out_file), "PNG", optimize=True)
@@ -875,6 +1009,7 @@ def main():
         "search_virals": cmd_search_virals,
         "disassemble": cmd_disassemble,
         "synthesize_narration": cmd_synthesize_narration,
+        "analyze_style_references": cmd_analyze_style_references,
         "generate_editorial_art": cmd_generate_editorial_art,
         "render_carousel": cmd_render_carousel,
         "render_reel": cmd_render_reel,

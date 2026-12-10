@@ -315,6 +315,8 @@ contextBridge.exposeInMainWorld('ratelDesktop', {
   contentStudioResume: () => ipcRenderer.invoke('content-studio:resume'),
   contentStudioCancel: () => ipcRenderer.invoke('content-studio:cancel'),
   contentStudioApprove: () => ipcRenderer.invoke('content-studio:approve'),
+  contentStudioSyncDrive: (folderUrl) => ipcRenderer.invoke('content-studio:sync-drive', folderUrl || ''),
+  contentStudioApplyPrifma: () => ipcRenderer.invoke('content-studio:apply-prifma'),
   contentStudioOpenGemini: (payload) => ipcRenderer.invoke('content-studio:open-gemini', payload || {}),
   contentStudioPickAudio: () => ipcRenderer.invoke('content-studio:pick-audio'),
   contentStudioPickOutputDir: () => ipcRenderer.invoke('content-studio:pick-output-dir'),
@@ -328,5 +330,27 @@ contextBridge.exposeInMainWorld('ratelDesktop', {
     };
     ipcRenderer.on('content-studio:changed', listener);
     return () => ipcRenderer.removeListener('content-studio:changed', listener);
-  }
+  },
+
+  // Cyber Lab — Ambiente Isolado de Cibersegurança (Modelo Híbrido)
+  cyberLabLoad: () => ipcRenderer.invoke('cyber-lab:load'),
+  cyberLabSaveConfig: (patch) => ipcRenderer.invoke('cyber-lab:save-config', patch || {}),
+  cyberLabPickDataset: () => ipcRenderer.invoke('cyber-lab:pick-dataset'),
+  cyberLabImportDataset: (filePath) => ipcRenderer.invoke('cyber-lab:import-dataset', filePath),
+  cyberLabClearDataset: () => ipcRenderer.invoke('cyber-lab:clear-dataset'),
+  cyberLabBuildContext: (query) => ipcRenderer.invoke('cyber-lab:build-context', query || ''),
+  cyberLabSaveHistory: (history) => ipcRenderer.invoke('cyber-lab:save-history', history || []),
+  cyberLabClearHistory: () => ipcRenderer.invoke('cyber-lab:clear-history'),
+  cyberLabOpenModelsDir: () => ipcRenderer.invoke('cyber-lab:open-models-dir'),
+
+  // Gerenciador Inteligente de Contexto, Checkpoints (Obsidian) & RAM/VRAM
+  contextGetConfig: () => ipcRenderer.invoke('context:get-config'),
+  contextUpdateConfig: (patch) => ipcRenderer.invoke('context:update-config', patch || {}),
+  contextCreateCheckpoint: (payload) => ipcRenderer.invoke('context:create-checkpoint', payload || {}),
+  contextGetLatest: (chatId) => ipcRenderer.invoke('context:get-latest', chatId),
+  contextOpenDir: (projectName) => ipcRenderer.invoke('context:open-dir', projectName || 'Geral'),
+  resourcesGetStatus: () => ipcRenderer.invoke('resources:get-status'),
+  resourcesUpdateConfig: (patch) => ipcRenderer.invoke('resources:update-config', patch || {}),
+  resourcesUnloadAll: (opts) => ipcRenderer.invoke('resources:unload-all', opts || {}),
+  resourcesAcquireGpu: (owner, opts) => ipcRenderer.invoke('resources:acquire-gpu', { owner, ...(opts || {}) })
 });

@@ -256,3 +256,47 @@
 @media (max-width: 980px) {
   .cs-grid { grid-template-columns: 1fr; }
 }
+
+.cs-drive-gallery {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+}
+
+.cs-drive-thumb {
+  background: var(--s2);
+  border: 1px solid var(--bd);
+  border-radius: 10px;
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color 150ms ease, transform 150ms ease;
+}
+
+.cs-drive-thumb:hover {
+  border-color: var(--mel);
+  transform: translateY(-2px);
+}
+
+.cs-drive-thumb img {
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+  display: block;
+}
+
+.cs-drive-thumb.logo img {
+  object-fit: contain;
+  padding: 10px;
+  background: rgba(6, 10, 20, 0.85);
+}
+
+.cs-drive-thumb span {
+  display: block;
+  padding: 4px 6px;
+  font-size: 10px;
+  color: var(--mu);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

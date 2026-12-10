@@ -5,6 +5,12 @@ const fsp = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
+const {
+  DEFAULT_DRIVE_FOLDER_URL,
+  PRIFMA_CORE_BRAND_KIT,
+  syncDriveStyleReferences,
+  loadCachedDriveManifest
+} = require('./drive-style-sync');
 
 const STAGE_DEFS = [
   { id: 1, key: 'virals', label: '01 · Busca de Virais', owner: 'Ratel' },
@@ -23,15 +29,21 @@ const DEFAULT_CONFIG = {
   visualMediaType: 'images', // 'videos' | 'images'
   visualEngine: 'gemini_api', // 'gemini_api' | 'gemini_web' | 'forge_local' | 'editorial'
   collectorSource: 'auto', // 'auto' | 'instagram_links' | 'apify'
-  niche: 'Inteligência Artificial e Produtividade',
+  companyName: PRIFMA_CORE_BRAND_KIT.companyName,
+  websiteUrl: PRIFMA_CORE_BRAND_KIT.websiteUrl,
+  brandEmail: PRIFMA_CORE_BRAND_KIT.email,
+  brandPhone: PRIFMA_CORE_BRAND_KIT.phone,
+  driveFolderUrl: DEFAULT_DRIVE_FOLDER_URL,
+  useDriveReferences: true,
+  niche: PRIFMA_CORE_BRAND_KIT.niche,
   topicHint: '',
   sampleSize: 30,
   manualUrls: '',
-  creatorHandle: '@ratel.ia',
-  creatorTone: 'Direto, envolvente, educativo e com ritmo rápido de retenção',
-  creatorVocabulary: 'Linguagem simples em português do Brasil, frases curtas, zero enrolação',
-  creatorRules: 'Sempre abrir com gancho forte nos primeiros 2 segundos e fechar com CTA claro para comentar ou salvar.',
-  visualStyle: 'cinematic',
+  creatorHandle: PRIFMA_CORE_BRAND_KIT.creatorHandle,
+  creatorTone: PRIFMA_CORE_BRAND_KIT.tone,
+  creatorVocabulary: PRIFMA_CORE_BRAND_KIT.vocabulary,
+  creatorRules: PRIFMA_CORE_BRAND_KIT.rules,
+  visualStyle: 'prifma_dark',
   voiceName: 'pt-BR-FranciscaNeural',
   voiceRate: '+6%',
   customAudioPath: '',
@@ -172,14 +184,16 @@ function buildFallbackSkeleton(niche, references = []) {
 }
 
 function buildFallbackContent(cfg, skeleton) {
-  const topic = cfg.topicHint || cfg.niche || 'Produtividade com IA';
+  const topic = cfg.topicHint || cfg.niche || PRIFMA_CORE_BRAND_KIT.niche;
   const styleTag = {
+    prifma_dark: PRIFMA_CORE_BRAND_KIT.stylePromptDark,
+    prifma_light: PRIFMA_CORE_BRAND_KIT.stylePromptLight,
     cinematic: 'cinematic lighting, ultra detailed, dramatic depth of field, 4k',
     cyberpunk: 'futuristic neon cyberpunk aesthetic, dark moody lighting, vibrant glow, 4k',
     anime: 'modern high-budget anime key visual, sharp linework, dramatic light, 4k',
     realistic: 'editorial photography, sharp focus, studio lighting, photorealistic, 4k',
     minimal: 'minimalist luxury dark editorial design, clean geometric shadows, gold accent, 4k'
-  }[cfg.visualStyle] || 'cinematic lighting, ultra detailed, 4k';
+  }[cfg.visualStyle] || PRIFMA_CORE_BRAND_KIT.stylePromptDark;
 
   if (cfg.outputFormat === 'carousel') {
     return {
@@ -296,12 +310,58 @@ async function collectViaApify({ niche, limit = 30, apifyToken }) {
 }
 
 /**
- * Etapa 06 — Motor Gemini API (Imagen / Gemini Image + Veo Video)
+ * Etapa 06 — Motor Gemini API (Multimodal com imagens de referência do Drive + Imagen 3 + Veo)
  */
-async function generateGeminiApiImage({ apiKey, prompt, aspectRatio = '9:16', outputPath }) {
+async function generateGeminiApiImage({ apiKey, prompt, aspectRatio = '9:16', outputPath, referenceImages = [] }) {
   if (!apiKey) return { ok: false, error: 'Chave da API do Gemini não configurada.' };
 
-  // 1) Tenta Imagen 3 oficial
+  // Prepara até 2 imagens de referência baixadas do Google Drive como parâmetro multimodal para o Gemini
+  const refParts = [];
+  for (const ref of (referenceImages || []).slice(0, 2)) {
+    try {
+      if (!ref?.path || !fs.existsSync(ref.path)) continue;
+      const buf = await fsp.readFile(ref.path);
+      if (buf.length < 1500 || buf.length > 6 * 1024 * 1024) continue;
+      refParts.push({
+        inlineData: {
+          mimeType: ref.mimeType || 'image/png',
+          data: buf.toString('base64')
+        }
+      });
+    } catch (_) {}
+  }
+
+  // 1) Se há imagens de referência do Drive, prioriza Gemini multimodal (envia as imagens reais como parâmetro de estilo!)
+  const multimodalModels = ['gemini-2.5-flash-image', 'gemini-2.0-flash-exp-image-generation'];
+  if (refParts.length > 0) {
+    for (const modelName of multimodalModels) {
+      try {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const styleInstruction =
+          `Use the attached reference post images from our brand ONLY as visual style, color palette, lighting, and graphic language inspiration. ` +
+          `Do NOT copy text from the references. Generate a fresh, clean background/visual artwork (${aspectRatio} aspect ratio, no text overlay) for: ${prompt}`;
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [...refParts, { text: styleInstruction }] }],
+            generationConfig: { responseModalities: ['IMAGE', 'TEXT'] }
+          })
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const parts = data?.candidates?.[0]?.content?.parts || [];
+          const imgPart = parts.find((p) => p.inlineData?.data);
+          if (imgPart?.inlineData?.data) {
+            await fsp.writeFile(outputPath, Buffer.from(imgPart.inlineData.data, 'base64'));
+            return { ok: true, path: outputPath, engine: `${modelName}+drive-ref`, usedReferences: refParts.length };
+          }
+        }
+      } catch (_) {}
+    }
+  }
+
+  // 2) Tenta Imagen 3 oficial
   try {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key=${encodeURIComponent(apiKey)}`;
     const res = await fetch(url, {
@@ -317,32 +377,34 @@ async function generateGeminiApiImage({ apiKey, prompt, aspectRatio = '9:16', ou
       const b64 = data?.predictions?.[0]?.bytesBase64Encoded;
       if (b64) {
         await fsp.writeFile(outputPath, Buffer.from(b64, 'base64'));
-        return { ok: true, path: outputPath, engine: 'gemini-imagen-3' };
+        return { ok: true, path: outputPath, engine: 'gemini-imagen-3', usedReferences: 0 };
       }
     }
   } catch (_) {}
 
-  // 2) Fallback: Gemini 2.0/2.5 Flash Image Generation
-  try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-exp-image-generation:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: `Generate a high quality image (${aspectRatio} aspect ratio, no text overlay): ${prompt}` }] }],
-        generationConfig: { responseModalities: ['IMAGE', 'TEXT'] }
-      })
-    });
-    if (res.ok) {
-      const data = await res.json();
-      const parts = data?.candidates?.[0]?.content?.parts || [];
-      const imgPart = parts.find((p) => p.inlineData?.data);
-      if (imgPart?.inlineData?.data) {
-        await fsp.writeFile(outputPath, Buffer.from(imgPart.inlineData.data, 'base64'));
-        return { ok: true, path: outputPath, engine: 'gemini-flash-image' };
+  // 3) Fallback: Gemini Flash Image sem referência
+  for (const modelName of multimodalModels) {
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: `Generate a high quality image (${aspectRatio} aspect ratio, no text overlay): ${prompt}` }] }],
+          generationConfig: { responseModalities: ['IMAGE', 'TEXT'] }
+        })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const parts = data?.candidates?.[0]?.content?.parts || [];
+        const imgPart = parts.find((p) => p.inlineData?.data);
+        if (imgPart?.inlineData?.data) {
+          await fsp.writeFile(outputPath, Buffer.from(imgPart.inlineData.data, 'base64'));
+          return { ok: true, path: outputPath, engine: modelName, usedReferences: 0 };
+        }
       }
-    }
-  } catch (_) {}
+    } catch (_) {}
+  }
 
   return { ok: false, error: 'API do Gemini não retornou imagem (verifique chave/cota).' };
 }
@@ -431,6 +493,7 @@ function createContentStudio({
   const baseDir = userDataDir || path.join(os.tmpdir(), 'ratel-content-studio');
   const configPath = path.join(baseDir, 'content-studio-config.json');
   const defaultOutDir = path.join(baseDir, 'content-studio-outputs');
+  const driveRefDir = path.join(baseDir, 'content-studio-references', 'drive');
   const workerScript = path.join(__dirname, 'content-studio-worker.py');
   const pythonExe = findPythonExe();
 
@@ -440,6 +503,8 @@ function createContentStudio({
       config = { ...DEFAULT_CONFIG, ...JSON.parse(fs.readFileSync(configPath, 'utf8')) };
     }
   } catch (_) {}
+
+  let driveStyle = loadCachedDriveManifest(driveRefDir);
 
   let geminiWin = null;
   let geminiPendingResolver = null;
@@ -481,12 +546,83 @@ function createContentStudio({
   function getSnapshot() {
     return {
       config: { ...config },
+      driveStyle: driveStyle ? { ...driveStyle } : null,
+      brandKit: PRIFMA_CORE_BRAND_KIT,
       run: {
         ...runState,
         stages: runState.stages.map((s) => ({ ...s })),
         logs: runState.logs.slice(-60)
       }
     };
+  }
+
+  async function syncDriveReferences(customUrl = '') {
+    const folderUrl = String(customUrl || config.driveFolderUrl || DEFAULT_DRIVE_FOLDER_URL).trim();
+    if (!folderUrl) return { ok: false, error: 'Informe o link da pasta do Google Drive.' };
+    if (folderUrl !== config.driveFolderUrl) {
+      saveConfig({ driveFolderUrl: folderUrl });
+    }
+    addLog('Acessando pasta do Google Drive para baixar posts de referência visual…', runState.currentStage || 0);
+    const synced = await syncDriveStyleReferences({ folderUrl, destDir: driveRefDir, maxImages: 8, maxDepth: 2 });
+    if (!synced.ok) {
+      addLog(`Aviso Drive: ${synced.error}`, runState.currentStage || 0);
+      return synced;
+    }
+
+    // Analisa paleta e padrão visual das imagens baixadas do Drive
+    let analysis = null;
+    try {
+      const imgPaths = (synced.references || []).map((r) => r.path).filter(Boolean);
+      if (imgPaths.length) {
+        const aRes = await runPythonWorker({ action: 'analyze_style_references', imagePaths: imgPaths }, 45000);
+        if (aRes?.ok) analysis = aRes;
+      }
+    } catch (_) {}
+
+    driveStyle = { ...synced, analysis };
+    try {
+      await fsp.writeFile(path.join(driveRefDir, 'drive-manifest.json'), JSON.stringify(driveStyle, null, 2), 'utf8');
+    } catch (_) {}
+
+    addLog(
+      `Drive sincronizado: ${synced.references.length} posts baixados (de ${synced.totalFoundInDrive} encontrados)` +
+      `${synced.logo ? ' + logo ' + synced.logo.name : ''}.` +
+      `${analysis?.summary ? ' ' + analysis.summary : ''}`,
+      runState.currentStage || 0
+    );
+    emit();
+    return { ok: true, driveStyle };
+  }
+
+  function applyPrifmaBrandPreset() {
+    const next = saveConfig({
+      companyName: PRIFMA_CORE_BRAND_KIT.companyName,
+      websiteUrl: PRIFMA_CORE_BRAND_KIT.websiteUrl,
+      brandEmail: PRIFMA_CORE_BRAND_KIT.email,
+      brandPhone: PRIFMA_CORE_BRAND_KIT.phone,
+      driveFolderUrl: DEFAULT_DRIVE_FOLDER_URL,
+      useDriveReferences: true,
+      creatorHandle: PRIFMA_CORE_BRAND_KIT.creatorHandle,
+      niche: PRIFMA_CORE_BRAND_KIT.niche,
+      creatorTone: PRIFMA_CORE_BRAND_KIT.tone,
+      creatorVocabulary: PRIFMA_CORE_BRAND_KIT.vocabulary,
+      creatorRules: PRIFMA_CORE_BRAND_KIT.rules,
+      visualStyle: 'prifma_dark'
+    });
+    return { ok: true, config: next };
+  }
+
+  function pickReferencesForStyle(visualStyle) {
+    const refs = driveStyle?.references || [];
+    if (!refs.length) return [];
+    if (visualStyle === 'prifma_dark') {
+      const darkPreferred = refs.filter((r) => /php2shell|alerta|dark|campanha/i.test(`${r.folder} ${r.name}`));
+      if (darkPreferred.length) return [...darkPreferred, ...refs.filter((r) => !darkPreferred.includes(r))].slice(0, 2);
+    } else if (visualStyle === 'prifma_light') {
+      const lightPreferred = refs.filter((r) => /posts gerais|automa|valores|trabalhamos|pronto/i.test(`${r.folder} ${r.name}`));
+      if (lightPreferred.length) return [...lightPreferred, ...refs.filter((r) => !lightPreferred.includes(r))].slice(0, 2);
+    }
+    return refs.slice(0, 2);
   }
 
   function emit() {
@@ -664,27 +800,62 @@ function createContentStudio({
     return { ok: true, opened: true };
   }
 
-  async function sendPromptToGeminiWindow(promptText) {
+  async function sendPromptToGeminiWindow(promptText, referenceImages = []) {
     if (!promptText) return { ok: false };
     try {
       clipboard?.writeText?.(promptText);
     } catch (_) {}
     if (!geminiWin || geminiWin.isDestroyed()) return { ok: false };
 
-    // Injeta barra de assistência do Ratel + preenche o campo do Gemini quando disponível
+    // Prepara imagem de referência do Google Drive para anexar automaticamente no input do Gemini Web
+    let refPayload = null;
+    const firstRef = (referenceImages || []).find((r) => r?.path && fs.existsSync(r.path));
+    if (firstRef) {
+      try {
+        const buf = await fsp.readFile(firstRef.path);
+        if (buf.length > 1000 && buf.length < 5 * 1024 * 1024) {
+          refPayload = {
+            name: firstRef.name || 'referencia-prifma.png',
+            mimeType: firstRef.mimeType || 'image/png',
+            base64: buf.toString('base64')
+          };
+        }
+      } catch (_) {}
+    }
+
     const safePrompt = JSON.stringify(promptText);
+    const safeRef = JSON.stringify(refPayload);
     try {
       await geminiWin.webContents.executeJavaScript(`
         (function(){
           const prompt = ${safePrompt};
+          const refImg = ${safeRef};
+          let attachedOk = false;
+          if (refImg && refImg.base64) {
+            try {
+              const bin = atob(refImg.base64);
+              const bytes = new Uint8Array(bin.length);
+              for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+              const file = new File([bytes], refImg.name, { type: refImg.mimeType });
+              const fileInput = document.querySelector('input[type="file"]');
+              if (fileInput) {
+                const dt = new DataTransfer();
+                dt.items.add(file);
+                fileInput.files = dt.files;
+                fileInput.dispatchEvent(new Event('change', { bubbles: true }));
+                attachedOk = true;
+              }
+            } catch (_) {}
+          }
           let bar = document.getElementById('ratel-gemini-bar');
           if (!bar) {
             bar = document.createElement('div');
             bar.id = 'ratel-gemini-bar';
-            bar.style.cssText = 'position:fixed;bottom:14px;right:14px;z-index:2147483647;background:#141118;color:#fff;border:1px solid #ff4056;border-radius:14px;padding:10px 14px;font:600 12px/1.4 system-ui,sans-serif;max-width:400px;box-shadow:0 12px 32px rgba(0,0,0,.55)';
+            bar.style.cssText = 'position:fixed;bottom:14px;right:14px;z-index:2147483647;background:#0a0f1e;color:#fff;border:1px solid #3E7BFA;border-radius:14px;padding:10px 14px;font:600 12px/1.4 system-ui,sans-serif;max-width:420px;box-shadow:0 12px 32px rgba(0,0,0,.6)';
             document.body.appendChild(bar);
           }
-          bar.innerHTML = '<div style="color:#ff5a72;margin-bottom:4px">⚡ RATEL → GEMINI (Prompt pronto na área de transferência)</div><div style="opacity:.88;font-weight:400;margin-bottom:6px">' + prompt.slice(0, 150) + '…</div><div style="font-size:11px;color:#ffd36a">Clique em baixar na imagem/vídeo gerado — o Ratel captura o arquivo automaticamente!</div>';
+          const thumbHtml = refImg ? '<img src="data:' + refImg.mimeType + ';base64,' + refImg.base64 + '" style="width:46px;height:58px;object-fit:cover;border-radius:6px;border:1px solid #3E7BFA;float:left;margin-right:10px">' : '';
+          bar.innerHTML = thumbHtml + '<div style="color:#6ea8ff;margin-bottom:4px">⚡ RATEL → GEMINI (Prifma Core' + (attachedOk ? ' · Referência anexada ✓' : '') + ')</div><div style="opacity:.88;font-weight:400;margin-bottom:6px">' + prompt.slice(0, 150) + '…</div><div style="font-size:11px;color:#ffd36a;clear:both;padding-top:4px">Clique em Baixar na arte gerada — o Ratel captura automaticamente!</div>';
           const editor = document.querySelector('rich-textarea .ql-editor, div[contenteditable="true"][role="textbox"], textarea');
           if (editor) {
             editor.focus();
@@ -704,10 +875,10 @@ function createContentStudio({
     }
   }
 
-  async function waitGeminiWebAsset({ prompt, framesDir, timeoutMs = 120000 }) {
+  async function waitGeminiWebAsset({ prompt, framesDir, referenceImages = [], timeoutMs = 120000 }) {
     openGeminiWindow(prompt, framesDir);
-    await sendPromptToGeminiWindow(prompt);
-    addLog('Prompt enviado à janela do Gemini no PC. Gere e clique em Baixar (ou aguarde fallback automático).', 6);
+    await sendPromptToGeminiWindow(prompt, referenceImages);
+    addLog(`Prompt + ${referenceImages.length} referência(s) do Drive enviados à janela do Gemini no PC.`, 6);
 
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
@@ -724,7 +895,7 @@ function createContentStudio({
     });
   }
 
-  async function generateSingleFrame({ idx, prompt, framesDir, isVideoTarget, aspectRatio, cfg }) {
+  async function generateSingleFrame({ idx, prompt, framesDir, isVideoTarget, aspectRatio, cfg, referenceImages = [] }) {
     const ext = isVideoTarget ? '.mp4' : '.png';
     const targetPath = path.join(framesDir, `frame_${idx + 1}${ext}`);
     const imgTargetPath = path.join(framesDir, `frame_${idx + 1}.png`);
@@ -742,14 +913,15 @@ function createContentStudio({
           apiKey: cfg.geminiApiKey,
           prompt,
           aspectRatio: cfg.outputFormat === 'carousel' ? '3:4' : '9:16',
-          outputPath: imgTargetPath
+          outputPath: imgTargetPath,
+          referenceImages
         });
       }
     } else if (cfg.visualEngine === 'gemini_web' && BrowserWindow) {
       const fullPrompt = isVideoTarget
-        ? `Crie um clipe de vídeo vertical 9:16 cinematográfico sem texto na tela: ${prompt}`
-        : `Crie uma imagem ${cfg.outputFormat === 'carousel' ? 'vertical 4:5 para carrossel do Instagram' : 'vertical 9:16 para Reels'} sem texto na tela: ${prompt}`;
-      res = await waitGeminiWebAsset({ prompt: fullPrompt, framesDir, timeoutMs: 120000 });
+        ? `Seguindo fielmente o estilo visual, cores e estética da imagem de referência anexa da Prifma Core, crie um clipe de vídeo vertical 9:16 sem texto na tela: ${prompt}`
+        : `Seguindo fielmente o estilo visual, paleta Safira/Rubi e estética da imagem de referência anexa da Prifma Core (sem copiar o texto dela), crie uma arte limpa ${cfg.outputFormat === 'carousel' ? 'vertical 4:5 para carrossel' : 'vertical 9:16 para Reels'}: ${prompt}`;
+      res = await waitGeminiWebAsset({ prompt: fullPrompt, framesDir, referenceImages, timeoutMs: 120000 });
     } else if (cfg.visualEngine === 'forge_local') {
       res = await generateForgeImage({
         forgeHost: cfg.forgeHost,
@@ -938,7 +1110,28 @@ function createContentStudio({
       await checkpoint();
       setStage(4, 'running', isCarousel ? 'Redigindo copy das 4 páginas do carrossel…' : 'Escrevendo roteiro narrado + cenas visuais…');
 
-      const creatorBrief = `Estilo do criador (${cfg.creatorHandle}):\n- Tom: ${cfg.creatorTone}\n- Vocabulário: ${cfg.creatorVocabulary}\n- Regras: ${cfg.creatorRules}\n- Tema específico: ${cfg.topicHint || cfg.niche}`;
+      // Sincroniza referências visuais do Google Drive se ativado e ainda sem cache local
+      if (cfg.useDriveReferences !== false && cfg.driveFolderUrl && !(driveStyle?.references?.length)) {
+        await syncDriveReferences(cfg.driveFolderUrl);
+      }
+
+      const driveStyleNote = driveStyle?.analysis?.summary
+        ? `\n- Referências visuais baixadas do Google Drive: ${driveStyle.analysis.summary}`
+        : '';
+      const brandDirective = cfg.visualStyle === 'prifma_light'
+        ? PRIFMA_CORE_BRAND_KIT.stylePromptLight
+        : PRIFMA_CORE_BRAND_KIT.stylePromptDark;
+
+      const creatorBrief =
+        `Empresa / Marca: ${cfg.companyName || PRIFMA_CORE_BRAND_KIT.companyName} (${cfg.websiteUrl || PRIFMA_CORE_BRAND_KIT.websiteUrl})\n` +
+        `- Serviços: ${PRIFMA_CORE_BRAND_KIT.services.join(' · ')}\n` +
+        `- Missão: ${PRIFMA_CORE_BRAND_KIT.mission}\n` +
+        `- Contato oficial: ${cfg.brandEmail || PRIFMA_CORE_BRAND_KIT.email} · ${cfg.brandPhone || PRIFMA_CORE_BRAND_KIT.phone}\n` +
+        `- Tom: ${cfg.creatorTone}\n` +
+        `- Vocabulário: ${cfg.creatorVocabulary}\n` +
+        `- Regras: ${cfg.creatorRules}\n` +
+        `- Diretriz visual dos prompts: ${brandDirective}${driveStyleNote}\n` +
+        `- Tema específico: ${cfg.topicHint || cfg.niche}`;
 
       let aiScript = null;
       if (isCarousel) {
@@ -1008,17 +1201,23 @@ function createContentStudio({
       const isVideoTarget = !isCarousel && cfg.visualMediaType === 'videos';
       setStage(6, 'running', `Gerando ${targets.length} ${isVideoTarget ? 'clipes de vídeo' : 'imagens'} via ${cfg.visualEngine}…`);
 
+      const styleRefs = cfg.useDriveReferences !== false ? pickReferencesForStyle(cfg.visualStyle) : [];
+      if (styleRefs.length) {
+        addLog(`Usando ${styleRefs.length} post(s) do Google Drive como parâmetro visual para o Gemini (${styleRefs.map((r) => r.name).join(', ')}).`, 6);
+      }
+
       const generatedFrames = [];
       for (let i = 0; i < targets.length; i++) {
         await checkpoint();
-        setStage(6, 'running', `Gerando frame ${i + 1}/${targets.length} (${cfg.visualEngine})…`);
+        setStage(6, 'running', `Gerando frame ${i + 1}/${targets.length} (${cfg.visualEngine}${styleRefs.length ? ' + Ref Drive' : ''})…`);
         const frame = await generateSingleFrame({
           idx: i,
           prompt: targets[i].visualPrompt,
           framesDir,
           isVideoTarget,
           aspectRatio: isCarousel ? '3:4' : '9:16',
-          cfg
+          cfg,
+          referenceImages: styleRefs
         });
         generatedFrames.push(frame);
         runState.frames = [...generatedFrames];
@@ -1038,6 +1237,11 @@ function createContentStudio({
           action: 'render_carousel',
           slides: slidePayload,
           creatorHandle: cfg.creatorHandle,
+          companyName: cfg.companyName || PRIFMA_CORE_BRAND_KIT.companyName,
+          brandEmail: cfg.brandEmail || PRIFMA_CORE_BRAND_KIT.email,
+          brandPhone: cfg.brandPhone || PRIFMA_CORE_BRAND_KIT.phone,
+          logoPath: driveStyle?.logo?.path || '',
+          visualStyle: cfg.visualStyle || 'prifma_dark',
           outputDir: projectDir
         }, 120000);
         if (!carRes?.ok) throw new Error(carRes?.error || 'Falha ao diagramar o carrossel.');
@@ -1140,6 +1344,8 @@ function createContentStudio({
     resume,
     cancel,
     approveDeliverable,
+    syncDriveReferences,
+    applyPrifmaBrandPreset,
     openGeminiWindow,
     sendPromptToGeminiWindow
   };

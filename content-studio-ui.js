@@ -36,7 +36,10 @@
       visualMediaType: media,
       visualEngine: el('cs-engine')?.value || 'gemini_api',
       collectorSource: el('cs-collector')?.value || 'auto',
-      niche: el('cs-niche')?.value?.trim() || 'Inteligência Artificial e Produtividade',
+      driveFolderUrl: el('cs-drive-url')?.value?.trim() || '',
+      websiteUrl: el('cs-website-url')?.value?.trim() || 'https://www.prifmacore.com/',
+      useDriveReferences: el('cs-use-drive-refs')?.checked !== false,
+      niche: el('cs-niche')?.value?.trim() || 'Desenvolvimento de Software sob Medida, Automações, Aplicativos e Aplicações Web',
       topicHint: el('cs-topic')?.value?.trim() || '',
       sampleSize: Number(el('cs-sample-size')?.value) || 30,
       manualUrls: el('cs-manual-urls')?.value || '',
@@ -65,6 +68,10 @@
     const setVal = (id, v) => { const node = el(id); if (node && v !== undefined && v !== null) node.value = v; };
     setVal('cs-engine', cfg.visualEngine || 'gemini_api');
     setVal('cs-collector', cfg.collectorSource || 'auto');
+    setVal('cs-drive-url', cfg.driveFolderUrl || 'https://drive.google.com/drive/folders/1bCI8EoaN6Z_a-JdLd_ufwBYAhDZ1I-oB?usp=sharing');
+    setVal('cs-website-url', cfg.websiteUrl || 'https://www.prifmacore.com/');
+    const useDrive = el('cs-use-drive-refs');
+    if (useDrive) useDrive.checked = cfg.useDriveReferences !== false;
     setVal('cs-niche', cfg.niche || '');
     setVal('cs-topic', cfg.topicHint || '');
     setVal('cs-sample-size', cfg.sampleSize || 30);
@@ -218,6 +225,36 @@
       el('cs-open-video-btn')?.addEventListener('click', () => api?.contentStudioOpenFile?.(del.videoPath));
     }
 
+    // Galeria de referências visuais baixadas do Google Drive
+    const driveBadge = el('cs-drive-status');
+    const driveGallery = el('cs-drive-gallery');
+    const ds = snap.driveStyle;
+    if (driveBadge) {
+      if (ds && Array.isArray(ds.references) && ds.references.length) {
+        const colors = (ds.analysis?.accentColors || []).slice(0, 3).join(' ');
+        driveBadge.textContent = `${ds.references.length} posts baixados${ds.logo ? ' + Logo' : ''}${colors ? ' · ' + colors : ''}`;
+      } else {
+        driveBadge.textContent = 'Pronto para sincronizar Drive';
+      }
+    }
+    if (driveGallery) {
+      if (ds && (ds.logo || (ds.references && ds.references.length))) {
+        const cards = [];
+        if (ds.logo?.path) {
+          cards.push(`<div class="cs-drive-thumb logo" data-cs-open-file="${ds.logo.path}" title="Logo oficial: ${ds.logo.name}"><img src="${toFileUrl(ds.logo.path)}" alt="Logo Prifma Core"><span>Logo · ${ds.logo.name}</span></div>`);
+        }
+        for (const r of (ds.references || [])) {
+          cards.push(`<div class="cs-drive-thumb" data-cs-open-file="${r.path}" title="${r.folder} / ${r.name}"><img src="${toFileUrl(r.path)}" alt="${r.name}"><span>${r.folder.split('/').pop().trim()} · ${r.name}</span></div>`);
+        }
+        driveGallery.innerHTML = cards.join('');
+        driveGallery.querySelectorAll('[data-cs-open-file]').forEach((card) => {
+          card.addEventListener('click', () => api?.contentStudioOpenFile?.(card.dataset.csOpenFile));
+        });
+      } else {
+        driveGallery.innerHTML = '<div class="et-empty-small">Clique em <strong>Sincronizar Posts do Drive</strong> para o Ratel baixar seus posts de referência e o logo da Prifma Core.</div>';
+      }
+    }
+
     // Controle Mobile LAN (Fase 3)
     const mob = snap.mobile || { running: false };
     const mobBtn = el('cs-mobile-toggle-btn');
@@ -269,6 +306,32 @@
     el('cs-save-cfg-btn')?.addEventListener('click', async () => {
       await api?.contentStudioSaveConfig?.(collectFormConfig());
       notify('Perfil editorial e configurações salvos.', 'success');
+    });
+
+    el('cs-sync-drive-btn')?.addEventListener('click', async () => {
+      const btn = el('cs-sync-drive-btn');
+      const url = el('cs-drive-url')?.value?.trim() || '';
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Baixando do Drive…'; }
+      try {
+        const res = await api?.contentStudioSyncDrive?.(url);
+        if (res?.ok) {
+          renderRunState(res);
+          notify(`Drive sincronizado: ${(res.driveStyle?.references || []).length} posts prontos para o Gemini!`, 'success');
+        } else {
+          notify(res?.error || 'Falha ao sincronizar pasta do Google Drive.', 'error');
+        }
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '🔄 Sincronizar Posts do Drive'; }
+      }
+    });
+
+    el('cs-apply-prifma-btn')?.addEventListener('click', async () => {
+      const res = await api?.contentStudioApplyPrifma?.();
+      if (res?.ok) {
+        applyConfigToForm(res.config);
+        renderRunState(res);
+        notify('Perfil oficial da Prifma Core (prifmacore.com + Drive) aplicado!', 'success');
+      }
     });
 
     el('cs-open-gemini-btn')?.addEventListener('click', async () => {

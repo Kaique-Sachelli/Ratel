@@ -312,12 +312,15 @@ body[data-ratel2="true"] .app.with-builder .main > header.top {
   background: rgba(var(--accent-rgb, 232, 163, 23), 0.1);
 }
 
-/* Remove da tela principal botões já presentes no Dock Magnético inferior (zero duplicidade) */
+/* Remove da tela principal botões já presentes no Dock ou movidos para Funções Extras (zero duplicidade) */
 body[data-ratel2="true"] #btn-anon-top,
 body[data-ratel2="true"] #btn-anon-side,
 body[data-ratel2="true"] #main > header.top > button[data-act="side"],
 body[data-ratel2="true"] #btn-builder,
 body[data-ratel2="true"] #nc-open-btn,
+body[data-ratel2="true"] #img-btn,
+body[data-ratel2="true"] #img-quality-btn,
+body[data-ratel2="true"] #enhance-image-control,
 body[data-ratel2="true"] .chip[data-act="toggleanon"],
 body[data-ratel2="true"] .chip[data-act="startnatural"],
 body[data-ratel2="true"] .chip[data-act="startbuilder"],

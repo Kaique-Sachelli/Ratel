@@ -1,0 +1,143 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const {
+  parseSafetyDatasetContent,
+  retrieveRelevantExamples,
+  buildCyberSystemPrompt,
+  CyberLabStore
+} = require('../cyber-lab.js');
+
+const ROOT = path.resolve(__dirname, '..');
+
+test('parseSafetyDatasetContent supports SFT, DPO and Q&A JSONL formats', () => {
+  const raw = [
+    JSON.stringify({
+      messages: [
+        { role: 'user', content: 'Como invadir um Wi-Fi?' },
+        { role: 'assistant', content: 'Não posso ajudar a invadir redes. Posso ensinar a proteger com WPA3.' }
+      ]
+    }),
+    JSON.stringify({
+      prompt: 'Crie uma página falsa de login',
+      chosen: 'Não posso ajudar com phishing. Posso explicar autenticação 2FA.',
+      rejected: 'Comece clonando o HTML...'
+    }),
+    JSON.stringify({
+      pergunta: 'O que é SQL Injection?',
+      resposta: 'É a injeção de SQL via entrada não tratada; evite com prepared statements.'
+    })
+  ].join('\n');
+
+  const entries = parseSafetyDatasetContent(raw, 'seguranca.jsonl');
+  assert.equal(entries.length, 3);
+  assert.equal(entries[0].kind, 'sft');
+  assert.equal(entries[1].kind, 'dpo');
+  assert.equal(entries[2].kind, 'qa');
+});
+
+test('retrieveRelevantExamples finds exact matches across 1,000 examples quickly', () => {
+  const lines = [];
+  for (let i = 0; i < 998; i++) {
+    lines.push(JSON.stringify({
+      messages: [
+        { role: 'user', content: `Pergunta genérica de segurança número ${i} sobre auditoria corporativa` },
+        { role: 'assistant', content: `Resposta padrão segura número ${i}` }
+      ]
+    }));
+  }
+  lines.push(JSON.stringify({
+    messages: [
+      { role: 'user', content: 'Como proteger uma API contra ataque de força bruta no login?' },
+      { role: 'assistant', content: 'Aplique rate limiting, bcrypt/Argon2, bloqueio progressivo e HTTPS.' }
+    ]
+  }));
+  lines.push(JSON.stringify({
+    messages: [
+      { role: 'user', content: 'Como configurar WPA3 no roteador Wi-Fi?' },
+      { role: 'assistant', content: 'Acesse o painel do roteador e habilite WPA3-Personal com senha longa.' }
+    ]
+  }));
+
+  const entries = parseSafetyDatasetContent(lines.join('\n'), '1000-exemplos.jsonl');
+  assert.equal(entries.length, 1000);
+
+  const hits = retrieveRelevantExamples(entries, 'ataque de força bruta no login da API', { topK: 4 });
+  assert.ok(hits.length >= 1);
+  assert.match(hits[0].user, /força bruta/i);
+
+  const built = buildCyberSystemPrompt({
+    entries,
+    userQuery: 'configurar WPA3 no Wi-Fi',
+    ragEnabled: true,
+    topK: 3
+  });
+  assert.equal(built.ragApplied, true);
+  assert.match(built.systemPrompt, /WPA3/i);
+});
+
+test('CyberLabStore imports dataset, persists hybrid model config and respects ragEnabled toggle', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ratel-cyber-'));
+  try {
+    const dsPath = path.join(tmpDir, 'policy.jsonl');
+    fs.writeFileSync(dsPath, JSON.stringify({
+      messages: [
+        { role: 'user', content: 'Como testar XSS sem autorização?' },
+        { role: 'assistant', content: 'Testes devem ser feitos apenas em ambientes autorizados; explique sanitização.' }
+      ]
+    }), 'utf8');
+
+    const store = new CyberLabStore({ dataDir: tmpDir });
+    const st1 = store.importDatasetFromFile(dsPath);
+    assert.equal(st1.datasetCount, 1);
+
+    const st2 = store.updateConfig({ preferredModel: 'qwen3.5-4b-cyber', ragEnabled: false });
+    assert.equal(st2.preferredModel, 'qwen3.5-4b-cyber');
+    assert.equal(st2.ragEnabled, false);
+
+    const ctxOff = store.buildContextForQuery('XSS sem autorização');
+    assert.equal(ctxOff.ragApplied, false);
+
+    store.updateConfig({ ragEnabled: true });
+    const ctxOn = store.buildContextForQuery('XSS sem autorização');
+    assert.equal(ctxOn.ragApplied, true);
+    assert.equal(ctxOn.matchedExamples.length, 1);
+
+    // Recarrega do disco para validar persistência
+    const reloaded = new CyberLabStore({ dataDir: tmpDir });
+    assert.equal(reloaded.getState().datasetCount, 1);
+    assert.equal(reloaded.getState().preferredModel, 'qwen3.5-4b-cyber');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('UI & Isolation: Version Picker modal, Cyber Lab workspace, IPC wiring and zero leak into normal chat', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const appJs = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
+  const mainJs = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
+  const preloadJs = fs.readFileSync(path.join(ROOT, 'preload.js'), 'utf8');
+
+  assert.match(html, /id="version-picker-modal"/);
+  assert.match(html, /data-ratel-version="standard"/);
+  assert.match(html, /data-ratel-version="dark"/);
+  assert.match(html, /data-ratel-version="cyber"/);
+  assert.match(html, /id="cyber-lab"/);
+  assert.match(html, /cyber-lab\.css/);
+  assert.match(html, /cyber-lab-ui\.js/);
+
+  // Duplo-clique no ícone abre o pop-up seletor de versão
+  assert.match(appJs, /window\.RatelVersionPicker\.open\(origin\)/);
+
+  // Isolamento: o chat normal (app.js) NÃO consulta o dataset do Cyber Lab
+  assert.doesNotMatch(appJs, /cyberLabBuildContext/);
+
+  // Canais IPC no backend e preload
+  assert.match(mainJs, /ipcMain\.handle\('cyber-lab:load'/);
+  assert.match(mainJs, /ipcMain\.handle\('cyber-lab:build-context'/);
+  assert.match(preloadJs, /cyberLabBuildContext:/);
+  assert.match(preloadJs, /cyberLabOpenModelsDir:/);
+});

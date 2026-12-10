@@ -13,6 +13,11 @@ const {
   createContentStudio
 } = require('../content-studio');
 const { createMobileServer } = require('../content-studio-mobile');
+const {
+  DEFAULT_DRIVE_FOLDER_URL,
+  PRIFMA_CORE_BRAND_KIT,
+  extractDriveFolderId
+} = require('../drive-style-sync');
 
 test('Etapa 02: scoreViralPotential e rankViralVideos ranqueiam por views, comentários e recência', () => {
   assert.equal(STAGE_DEFS.length, 9);
@@ -41,6 +46,8 @@ test('Pipeline Completo — Carrossel 4 Páginas (1080x1350) gera 4 PNGs reais e
     outputFormat: 'carousel',
     visualMediaType: 'images',
     visualEngine: 'editorial',
+    visualStyle: 'prifma_dark',
+    useDriveReferences: false,
     collectorSource: 'instagram_links',
     manualUrls: '',
     niche: 'Produtividade com IA',
@@ -78,6 +85,8 @@ test('Pipeline Completo — Vídeo Reel (1080x1920 MP4 + edge-tts + legendas ASS
     outputFormat: 'reel',
     visualMediaType: 'images',
     visualEngine: 'editorial',
+    visualStyle: 'prifma_dark',
+    useDriveReferences: false,
     collectorSource: 'instagram_links',
     manualUrls: '',
     niche: 'Automação com IA',
@@ -127,6 +136,24 @@ test('Fase 3: Servidor de Controle Mobile exige PIN e responde estado JSON e pai
     assert.equal(data.run.stages.length, 9);
   } finally {
     await mobile.stop();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Prifma Core Brand Kit + Google Drive Sync extrai ID, baixa posts e analisa paleta visual', async () => {
+  assert.equal(PRIFMA_CORE_BRAND_KIT.companyName, 'Prifma Core');
+  assert.equal(PRIFMA_CORE_BRAND_KIT.website, 'prifmacore.com');
+  assert.equal(extractDriveFolderId(DEFAULT_DRIVE_FOLDER_URL), '1bCI8EoaN6Z_a-JdLd_ufwBYAhDZ1I-oB');
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ratel-cs-drive-'));
+  try {
+    const studio = createContentStudio({ userDataDir: tmpDir });
+    const synced = await studio.syncDriveReferences(DEFAULT_DRIVE_FOLDER_URL);
+    assert.equal(synced.ok, true, synced.error || 'Sincronização Drive deveria funcionar');
+    assert.ok(synced.driveStyle.references.length >= 4, 'Deve baixar posts de referência do Drive');
+    assert.ok(synced.driveStyle.logo && fs.existsSync(synced.driveStyle.logo.path), 'Deve baixar o logo oficial da Prifma Core');
+    assert.ok(synced.driveStyle.analysis && synced.driveStyle.analysis.ok, 'Deve analisar a paleta visual dos posts');
+  } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

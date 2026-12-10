@@ -285,7 +285,7 @@ const SLASH_COMMANDS = [
   },
   {
     cmd: '/imagem',
-    desc: 'Ativar modo Gerar Imagem com Stable Diffusion (Forge)',
+    desc: 'Abrir geração de imagens nas Funções Extras (🎨 Imagens IA)',
     text: '',
     enableImageMode: true
   }
@@ -412,7 +412,10 @@ try {
 } catch (e) {}
 if (!S || !S.chats) S = seed();
 S.advancedMode = S.advancedMode === true;
-if (document.body?.dataset?.ratel2 === 'true') S.closed = true;
+if (document.body?.dataset?.ratel2 === 'true') {
+  S.closed = true;
+  S.imageMode = false;
+}
 if (!S.ollamaHost) S.ollamaHost = OllamaClient.DEFAULT_HOST;
 if (!S.launchTool) S.launchTool = 'claude';
 if (typeof S.think !== 'boolean') S.think = false;
@@ -656,6 +659,9 @@ function renderList() {
 }
 
 const msg = (m, idx, arr) => {
+  if (m.r === 'checkpoint') {
+    return `<div class="ctx-cp-banner"><div class="ctx-cp-head"><strong>⚡ ${esc(m.title || 'Checkpoint salvo no Obsidian · Contexto renovado')}</strong><span>${esc(m.meta || '')}</span></div>${m.t ? `<p>${esc(m.t)}</p>` : ''}</div>`;
+  }
   if (m.r === 'u') {
     if (editingMsgIdx === idx) {
       return `<div class="m u"><div class="edit-box"><textarea id="edit-ta" class="sr">${esc(m.t)}</textarea><div class="acts"><button type="button" class="ghost" data-act="canceledit">Cancelar</button><button type="button" class="new" data-act="saveedit" data-idx="${idx}">Salvar e reenviar</button></div></div></div>`;
@@ -1049,17 +1055,38 @@ function getModelDisplayName(modelName) {
   return `${ProviderManager.getAgentLabel(modelName)} · ${info.label}`;
 }
 
+function evaluateContextBand(pct) {
+  if (pct >= 85) return { band: 'critical', label: 'Limite crítico' };
+  if (pct >= 80) return { band: 'rotate', label: 'Renovação automática' };
+  if (pct >= 70) return { band: 'checkpoint', label: 'Checkpoint ativo' };
+  if (pct >= 60) return { band: 'prepare', label: 'Preparar checkpoint' };
+  return { band: 'normal', label: 'Normal' };
+}
+
+function getActiveWindowMessages(c) {
+  if (!c || !Array.isArray(c.msgs)) return [];
+  const anchor = Math.max(0, Number(c.contextAnchorIdx) || 0);
+  return c.msgs.slice(anchor).filter((m) => m && m.r !== 'checkpoint');
+}
+
+function getChatProjectName(c) {
+  if (!c || !c.project) return 'Geral';
+  const p = S.projects.find((pr) => pr.id === c.project);
+  return (p && p.name) || 'Geral';
+}
+
 function computeTokenUsage(c, modelName) {
   const limit = getContextLimit(modelName);
   let used = 0;
   let exact = false;
-  let startIdx = 0;
+  const anchor = c ? Math.max(0, Number(c.contextAnchorIdx) || 0) : 0;
+  let startIdx = anchor;
 
   if (c && Array.isArray(c.msgs)) {
-    // Usa a última contagem real informada pelo modelo (Ollama / Claude / Qwen)
-    for (let i = c.msgs.length - 1; i >= 0; i--) {
+    // Usa a última contagem real informada pelo modelo APÓS a âncora do último checkpoint
+    for (let i = c.msgs.length - 1; i >= anchor; i--) {
       const m = c.msgs[i];
-      if (m && m.usage && m.usage.totalTokens > 0 && m.usage.model === modelName) {
+      if (m && m.r !== 'checkpoint' && m.usage && m.usage.totalTokens > 0 && m.usage.model === modelName) {
         used = m.usage.totalTokens;
         exact = true;
         startIdx = i + 1;
@@ -1069,10 +1096,13 @@ function computeTokenUsage(c, modelName) {
     if (!exact) {
       const projObj = c.project ? S.projects.find((p) => p.id === c.project) : null;
       if (projObj && projObj.prompt) used += estimateTokens(projObj.prompt);
+      if (c.activeCheckpoint && c.activeCheckpoint.recoveryPrompt) {
+        used += estimateTokens(c.activeCheckpoint.recoveryPrompt);
+      }
     }
     for (let i = startIdx; i < c.msgs.length; i++) {
       const m = c.msgs[i];
-      if (!m) continue;
+      if (!m || m.r === 'checkpoint') continue;
       used += estimateTokens(m.t);
       if (Array.isArray(m.files)) {
         m.files.forEach((f) => {
@@ -1090,7 +1120,8 @@ function computeTokenUsage(c, modelName) {
 
   const free = Math.max(0, limit - used);
   const pct = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;
-  return { limit, used, free, pct, exact };
+  const bandInfo = evaluateContextBand(pct);
+  return { limit, used, free, pct, exact, band: bandInfo.band, label: bandInfo.label };
 }
 
 function renderTokenMeter() {
@@ -1099,13 +1130,16 @@ function renderTokenMeter() {
   if (!btn || !lbl) return;
   const n = model();
   const u = computeTokenUsage(cur(), n);
-  lbl.textContent = `${fmtTok(u.free)} tok livres`;
-  btn.classList.toggle('warn', u.pct >= 70 && u.pct < 90);
-  btn.classList.toggle('crit', u.pct >= 90);
+  lbl.textContent = u.pct >= 15
+    ? `${u.pct}% ctx · ${fmtTok(u.free)} livres`
+    : `${fmtTok(u.free)} tok livres`;
+  btn.classList.toggle('prep', u.pct >= 60 && u.pct < 70);
+  btn.classList.toggle('warn', u.pct >= 70 && u.pct < 85);
+  btn.classList.toggle('crit', u.pct >= 85);
   btn.title =
-    `${getModelDisplayName(n)}\n` +
-    `Janela de contexto: ${u.limit.toLocaleString('pt-BR')} tokens\n` +
-    `Em uso nesta conversa: ${u.used.toLocaleString('pt-BR')} tokens (${u.pct}%)${u.exact ? '' : ' · estimado'}\n` +
+    `${getModelDisplayName(n)} · Clique para abrir o Gerenciador de Contexto, Checkpoints & RAM\n` +
+    `Janela de contexto: ${u.limit.toLocaleString('pt-BR')} tokens · Faixa: ${u.label}\n` +
+    `Em uso nesta janela: ${u.used.toLocaleString('pt-BR')} tokens (${u.pct}%)${u.exact ? '' : ' · estimado'}\n` +
     `Disponíveis: ${u.free.toLocaleString('pt-BR')} tokens`;
 }
 
@@ -1554,8 +1588,8 @@ function applyInterfaceMode() {
   const heroIcon = $('#hl');
   const brandIcon = $('#lg');
   const modeHint = S.advancedMode
-    ? 'Modo Dark ativo · Clique 2 vezes para voltar ao modo padrão'
-    : 'Clique 2 vezes para despertar o Modo Dark';
+    ? 'Modo Dark ativo · Clique 2 vezes para escolher a versão (Normal / Modo Dark / Cyber Lab)'
+    : 'Clique 2 vezes para escolher a versão do Ratel (Normal / Modo Dark / Cyber Lab)';
   if (heroIcon) {
     heroIcon.setAttribute('aria-pressed', String(S.advancedMode));
     heroIcon.title = modeHint;
@@ -2044,14 +2078,88 @@ function streamComparisonReply(c) {
   });
 }
 
-function streamAssistantReply(c) {
-  if (S.compare) {
+function detectTaskIncompleteForContinuation(replyText, doneMeta, pctAfter) {
+  const reason = String(doneMeta?.doneReason || '').toLowerCase();
+  if (reason === 'length' || reason === 'max_tokens') return true;
+  const trimmed = String(replyText || '').trim();
+  if (!trimmed) return false;
+  const fences = trimmed.match(/```/g);
+  if (fences && fences.length % 2 === 1) return true;
+  if (/\[CONTINUAR\]|\[EM ANDAMENTO\]/i.test(trimmed)) return true;
+  if (pctAfter >= 80 && trimmed.length > 400 && !/[.!?…`)\]"'»]$/.test(trimmed)) return true;
+  return false;
+}
+
+async function performChatCheckpoint(c, {
+  rotate = false,
+  anchorBeforeLastUser = false,
+  isContinuation = false,
+  taskObjective = '',
+  useAI = true,
+  bannerTitle = '',
+  pctBefore = null
+} = {}) {
+  if (!c || anonMode || !window.ratelDesktop?.contextCreateCheckpoint) return null;
+  const windowMsgs = getActiveWindowMessages(c);
+  const res = await window.ratelDesktop.contextCreateCheckpoint({
+    chatId: c.id,
+    chatTitle: c.title || 'Conversa',
+    projectName: getChatProjectName(c),
+    messages: windowMsgs,
+    model: c.model,
+    ollamaHost: S.ollamaHost,
+    taskObjective,
+    isContinuation,
+    useAI
+  });
+  if (!res || !res.ok || !res.checkpoint) return null;
+
+  c.activeCheckpoint = res.checkpoint;
+  if (rotate) {
+    const prevPct = pctBefore !== null ? pctBefore : computeTokenUsage(c, c.model).pct;
+    if (anchorBeforeLastUser && c.msgs.length >= 1 && c.msgs[c.msgs.length - 1]?.r === 'u') {
+      const lastUserMsg = c.msgs.pop();
+      c.msgs.push({
+        r: 'checkpoint',
+        title: bannerTitle || 'Checkpoint salvo no Obsidian · Contexto renovado',
+        meta: `${prevPct}% → janela limpa · ${res.usingObsidian ? 'Obsidian sincronizado' : 'Checkpoint local'}`,
+        t: res.checkpoint.historico_delta || 'Estado salvo e recuperado automaticamente.'
+      });
+      c.contextAnchorIdx = c.msgs.length;
+      c.msgs.push(lastUserMsg);
+    } else {
+      c.msgs.push({
+        r: 'checkpoint',
+        title: bannerTitle || (isContinuation
+          ? 'Checkpoint salvo · Continuando tarefa automaticamente sem parar'
+          : 'Checkpoint salvo no Obsidian · Contexto renovado'),
+        meta: `${prevPct}% → janela limpa · ${res.usingObsidian ? 'Obsidian sincronizado' : 'Checkpoint local'}`,
+        t: res.checkpoint.historico_delta || 'Progresso preservado nas 5 notas vivas.'
+      });
+      c.contextAnchorIdx = c.msgs.length;
+    }
+    delete c.providerSessionId;
+  }
+  save();
+  renderTokenMeter();
+  return res;
+}
+
+async function streamAssistantReply(c, relayOpts = {}) {
+  if (S.compare && !relayOpts.round) {
     streamComparisonReply(c);
     return;
   }
 
+  const round = Number(relayOpts.round) || 0;
+  const maxRounds = Math.max(1, Math.min(6, Number(relayOpts.maxRounds) || 4));
+  const isContinuation = Boolean(relayOpts.isContinuation);
+  const lastUserObj = [...(c.msgs || [])].reverse().find((m) => m && m.r === 'u');
+  const taskObjective = String(relayOpts.taskObjective || lastUserObj?.t || c.title || '').trim();
+
+  let cancelledDuringPrep = false;
   busy = true;
-  requestStartTime = Date.now();
+  if (round === 0) requestStartTime = Date.now();
   sync();
   save();
   renderAll();
@@ -2061,15 +2169,18 @@ function streamAssistantReply(c) {
 
   $('#col').insertAdjacentHTML(
     'beforeend',
-    `<div class="m a" id="typ">${LOGO(28)}<div class="m-wrap"><details class="think-box" id="typ-think" hidden open><summary>Pensando passo a passo…</summary><div class="think-body" id="typ-think-body"></div></details><div class="bub"><span class="dots"><span></span><span></span><span></span></span></div><div class="m-meta"><span id="typ-status">Carregando resposta… · 0,0 s</span><button type="button" class="cancel-inline" data-act="cancel">Cancelar</button></div></div></div>`
+    `<div class="m a" id="typ">${LOGO(28)}<div class="m-wrap"><details class="think-box" id="typ-think" hidden open><summary>Pensando passo a passo…</summary><div class="think-body" id="typ-think-body"></div></details><div class="bub"><span class="dots"><span></span><span></span><span></span></span></div><div class="m-meta"><span id="typ-status">${isContinuation ? `⚡ Continuando via checkpoint (etapa ${round + 1}/${maxRounds + 1})…` : 'Carregando resposta…'} · 0,0 s</span><button type="button" class="cancel-inline" data-act="cancel">Cancelar</button></div></div></div>`
   );
   scrollEnd();
 
-  let phaseLabel = isAgent
-    ? `Executando ${agentName} em segundo plano…`
-    : S.think
-      ? 'Iniciando raciocínio…'
-      : 'Carregando resposta…';
+  let phaseLabel = isContinuation
+    ? `Continuando tarefa (etapa ${round + 1}/${maxRounds + 1})…`
+    : isAgent
+      ? `Executando ${agentName} em segundo plano…`
+      : S.think
+        ? 'Iniciando raciocínio…'
+        : 'Carregando resposta…';
+
   stopElapsedTimer();
   elapsedTimer = setInterval(() => {
     const statusEl = document.getElementById('typ-status');
@@ -2078,16 +2189,69 @@ function streamAssistantReply(c) {
     }
   }, 100);
 
+  abortCurrentStream = () => {
+    cancelledDuringPrep = true;
+  };
+
+  // Pré-verificação automática (≥ 80%): salva checkpoint no Obsidian e renova contexto sem parar
+  if (round === 0 && !isAgent && !anonMode && S.ctxAutoRotate !== false && window.ratelDesktop?.contextCreateCheckpoint) {
+    const preUsage = computeTokenUsage(c, c.model);
+    if (preUsage.pct >= 80 && getActiveWindowMessages(c).length > 1) {
+      phaseLabel = `⚡ Contexto em ${preUsage.pct}% — salvando checkpoint e renovando janela…`;
+      try {
+        await performChatCheckpoint(c, {
+          rotate: true,
+          anchorBeforeLastUser: true,
+          isContinuation: false,
+          taskObjective,
+          useAI: true,
+          pctBefore: preUsage.pct
+        });
+      } catch (_) {}
+      if (cancelledDuringPrep) {
+        stopElapsedTimer();
+        busy = false;
+        sync();
+        if (S.active === c.id) renderMain();
+        return;
+      }
+      if (S.active === c.id) {
+        renderMain();
+        $('#col').insertAdjacentHTML(
+          'beforeend',
+          `<div class="m a" id="typ">${LOGO(28)}<div class="m-wrap"><details class="think-box" id="typ-think" hidden open><summary>Pensando passo a passo…</summary><div class="think-body" id="typ-think-body"></div></details><div class="bub"><span class="dots"><span></span><span></span><span></span></span></div><div class="m-meta"><span id="typ-status">Contexto renovado · executando resposta…</span><button type="button" class="cancel-inline" data-act="cancel">Cancelar</button></div></div></div>`
+        );
+        scrollEnd();
+      }
+      phaseLabel = 'Executando com contexto renovado…';
+    }
+  }
+
   const projObj = c.project ? S.projects.find((p) => p.id === c.project) : null;
   let systemPrompt = projObj && projObj.prompt ? projObj.prompt : '';
   if (typeof RatelAppBuilder !== 'undefined' && RatelAppBuilder.isActive() && c.model === 'agent:files') {
     const builderGuide = 'Modo Ratel App Builder: Você está construindo ou aprimorando uma aplicação web nesta pasta. Crie ou edite index.html, styles.css e script.js usando HTML5 semântico, CSS moderno e responsivo e JavaScript interativo. Cada alteração é renderizada em tempo real no preview do usuário.';
     systemPrompt = systemPrompt ? `${systemPrompt}\n\n${builderGuide}` : builderGuide;
   }
+  if (c.activeCheckpoint && c.activeCheckpoint.recoveryPrompt) {
+    const cpBlock = c.activeCheckpoint.recoveryPrompt;
+    systemPrompt = systemPrompt ? `${systemPrompt}\n\n${cpBlock}` : cpBlock;
+  }
+
+  let sendMessages = getActiveWindowMessages(c);
+  if (isContinuation) {
+    sendMessages = [
+      ...sendMessages.slice(-2),
+      {
+        r: 'u',
+        t: `Continue automaticamente a tarefa exatamente de onde o último checkpoint parou, sem repetir o que já foi entregue. Objetivo original: ${taskObjective.slice(0, 320)}`
+      }
+    ];
+  }
 
   abortCurrentStream = dispatchModelStream({
     modelName: c.model,
-    messages: c.msgs,
+    messages: sendMessages,
     systemPrompt,
     sessionId: c.providerSessionId || null,
     onChunk: (delta, fullText, thinkingDelta, fullThinking) => {
@@ -2095,7 +2259,11 @@ function streamAssistantReply(c) {
       if (thinkingDelta && !fullText) {
         phaseLabel = 'Pensando…';
       } else if (delta) {
-        phaseLabel = isAgent ? `${agentName} respondendo…` : 'Respondendo…';
+        phaseLabel = isContinuation
+          ? `Continuando tarefa (etapa ${round + 1}/${maxRounds + 1})…`
+          : isAgent
+            ? `${agentName} respondendo…`
+            : 'Respondendo…';
       }
       if (n && S.active === c.id) {
         if (fullThinking) {
@@ -2115,7 +2283,7 @@ function streamAssistantReply(c) {
         scrollEnd();
       }
     },
-    onDone: (fullText, fullThinking, doneMeta) => {
+    onDone: async (fullText, fullThinking, doneMeta) => {
       stopElapsedTimer();
       abortCurrentStream = null;
       if (doneMeta && doneMeta.sessionId) {
@@ -2128,10 +2296,61 @@ function streamAssistantReply(c) {
         r: 'a',
         t: finalReply,
         think: fullThinking ? fullThinking.trim() : '',
-        dur: `${totalDur}${quotaSuffix}`,
+        dur: `${totalDur}${quotaSuffix}${isContinuation ? ` · continuação #${round}` : ''}`,
         usage: buildUsage(doneMeta, c.model)
       });
       const msgIdx = c.msgs.length - 1;
+      save();
+
+      // Checa ocupação após esta resposta: se a tarefa extensa estourou o limite,
+      // salva checkpoint no Obsidian, reinicia o contexto e CONTINUA AUTOMATICAMENTE sem parar!
+      const uAfter = computeTokenUsage(c, c.model);
+      const incomplete = detectTaskIncompleteForContinuation(finalReply, doneMeta, uAfter.pct);
+      const canRelay =
+        !anonMode &&
+        !isAgent &&
+        S.ctxAutoContinue !== false &&
+        round < maxRounds &&
+        incomplete &&
+        Boolean(window.ratelDesktop?.contextCreateCheckpoint);
+
+      if (canRelay) {
+        if (S.active === c.id) renderMain();
+        let abortedRelay = false;
+        abortCurrentStream = () => { abortedRelay = true; };
+        toast(`⚡ Limite atingido (${uAfter.pct}%) — salvando checkpoint no Obsidian e continuando automaticamente (${round + 2}/${maxRounds + 1})…`);
+        try {
+          await performChatCheckpoint(c, {
+            rotate: true,
+            anchorBeforeLastUser: false,
+            isContinuation: true,
+            taskObjective,
+            useAI: true,
+            pctBefore: uAfter.pct,
+            bannerTitle: `Checkpoint salvo · Continuando tarefa automaticamente (etapa ${round + 2}/${maxRounds + 1})`
+          });
+        } catch (_) {}
+        if (!abortedRelay && busy) {
+          streamAssistantReply(c, {
+            round: round + 1,
+            maxRounds,
+            taskObjective,
+            isContinuation: true
+          });
+          return;
+        }
+      }
+
+      // Entre 70% e 80%: salva checkpoint preventivo silencioso no Obsidian em segundo plano
+      if (!anonMode && !isAgent && uAfter.pct >= 70 && uAfter.pct < 80 && window.ratelDesktop?.contextCreateCheckpoint) {
+        performChatCheckpoint(c, {
+          rotate: false,
+          isContinuation: false,
+          taskObjective,
+          useAI: false
+        }).catch(() => {});
+      }
+
       busy = false;
       sync();
       save();
@@ -2377,10 +2596,12 @@ function applySlashCommand(idx) {
   if(chosen.customId){$('#slash-menu').hidden=true;window.RatelTools.useShortcut(chosen.customId).catch(e=>toast(e.message));return;}
   const ta = $('#in');
   if (chosen.enableImageMode) {
-    S.imageMode = true;
-    save();
-    renderThinkAndCompareButtons();
-    toast('Modo Imagem ativado! Descreva a imagem e aperte Enter.');
+    ta.value = '';
+    $('#slash-menu').hidden = true;
+    grow();
+    sync();
+    openImageStudioInExtras();
+    return;
   }
   ta.value = chosen.text;
   $('#slash-menu').hidden = true;
@@ -2440,6 +2661,21 @@ async function readFileAsAttachment(file) {
   });
 }
 
+function openImageStudioInExtras() {
+  S.imageMode = false;
+  if (!S.advancedMode) {
+    S.advancedMode = true;
+    applyInterfaceMode();
+  }
+  save();
+  renderThinkAndCompareButtons();
+  if (window.RatelExtraTools?.open) {
+    window.RatelExtraTools.open('image');
+    toast('🎨 Criação de Imagens IA aberta em Funções Extras!');
+    setTimeout(() => document.getElementById('et-img-prompt')?.focus(), 120);
+  }
+}
+
 const A = {
   new: newChat,
   open: (b) => openChat(b.dataset.id),
@@ -2456,35 +2692,16 @@ const A = {
     applySlashCommand(Number(b.dataset.idx));
   },
   toggleimg: () => {
-    S.imageMode = !S.imageMode;
-    save();
-    renderThinkAndCompareButtons();
-    $('#in').focus();
-    toast(
-      S.imageMode
-        ? S.imageQuality === 'pro'
-          ? 'Modo Imagem Pro ativo: a imagem passará 2 vezes pela GPU (512×512 + Hires.fix 768×768).'
-          : 'Modo Imagem ativado: descreva o que deseja (use o botão Comum / Pro para escolher entre 1 ou 2 passadas na GPU).'
-        : 'Modo Imagem desativado: voltando ao chat de texto.'
-    );
+    openImageStudioInExtras();
   },
   toggleimgquality: () => {
     S.imageQuality = S.imageQuality === 'pro' ? 'comum' : 'pro';
     save();
     renderThinkAndCompareButtons();
-    $('#in').focus();
-    toast(
-      S.imageQuality === 'pro'
-        ? 'Qualidade Pro ativada (2× GPU): 1ª passada cria a estrutura em 512×512 e a 2ª passada (Hires.fix) refina texturas, luz e nitidez em 768×768!'
-        : 'Qualidade Comum ativada: geração rápida em 1 passada na GPU (512×512).'
-    );
+    openImageStudioInExtras();
   },
   startimg: () => {
-    S.imageMode = true;
-    save();
-    renderThinkAndCompareButtons();
-    $('#in').focus();
-    toast('Modo Imagem ativado! Escolha Comum ou Pro abaixo e descreva a imagem.');
+    openImageStudioInExtras();
   },
   startbuilder: async () => {
     if (!S.advancedMode) {
@@ -2917,6 +3134,10 @@ const A = {
     }
   },
   tokinfo: () => {
+    if (window.RatelContextUI && typeof window.RatelContextUI.open === 'function') {
+      window.RatelContextUI.open();
+      return;
+    }
     const n = model();
     const max = getContextLimit(n);
     const c = cur();
@@ -3435,11 +3656,43 @@ $('#lg').innerHTML = LOGO(32);
 $('#hl').innerHTML = LOGO(60);
 
 window.toggleDark = window.RatelToggleDark = (origin) => A.advancedmode(origin || $('#hl') || $('#lg'));
+window.refreshOllama = refreshOllama;
+window.RatelGetCurrentChat = () => cur();
+window.RatelGetCurrentProjectName = () => getChatProjectName(cur());
+window.RatelGetContextMetrics = () => {
+  const n = model();
+  return { ...computeTokenUsage(cur(), n), modelLabel: getModelDisplayName(n) };
+};
+window.RatelManualCheckpoint = async ({ rotate = false } = {}) => {
+  const c = cur();
+  if (!c) {
+    toast('Abra ou inicie uma conversa antes de salvar um checkpoint.');
+    return null;
+  }
+  if (busy) {
+    toast('Aguarde ou cancele a resposta atual antes de compactar manualmente.');
+    return null;
+  }
+  const res = await performChatCheckpoint(c, { rotate, isContinuation: false, useAI: true });
+  if (res && res.ok) {
+    if (rotate && S.active === c.id) renderMain();
+    toast(rotate
+      ? '⚡ Checkpoint salvo no Obsidian e janela de contexto renovada!'
+      : '💾 Checkpoint atualizado nas 5 notas vivas do Obsidian!');
+  } else {
+    toast('Não foi possível salvar o checkpoint agora.');
+  }
+  return res;
+};
 
 let lastMascotClick = 0;
 function handleMascotTrigger(target) {
   const origin = target || $('#hl') || $('#lg');
-  A.advancedmode(origin);
+  if (window.RatelVersionPicker && typeof window.RatelVersionPicker.open === 'function') {
+    window.RatelVersionPicker.open(origin);
+  } else {
+    A.advancedmode(origin);
+  }
 }
 
 document.addEventListener('click', (e) => {
@@ -3501,7 +3754,10 @@ async function initApp() {
       if (diskState && Array.isArray(diskState.chats)) {
         S = diskState;
         S.advancedMode = S.advancedMode === true;
-        if (document.body?.dataset?.ratel2 === 'true') S.closed = true;
+        if (document.body?.dataset?.ratel2 === 'true') {
+  S.closed = true;
+  S.imageMode = false;
+}
         if (!S.ollamaHost) S.ollamaHost = OllamaClient.DEFAULT_HOST;
         if (!S.launchTool) S.launchTool = 'claude';
         if (typeof S.think !== 'boolean') S.think = false;

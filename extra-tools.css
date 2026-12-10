@@ -863,4 +863,108 @@
   color: var(--et-muted);
 }
 
+/* Chat Diretor com o Ratel (Vídeo & Imagem) */
+.et-director-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.et-director-auto {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--et-muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.et-director-auto input {
+  accent-color: var(--et-accent);
+}
+
+.et-director-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 210px;
+  overflow-y: auto;
+  padding: 10px;
+  border-radius: 12px;
+  background: #09080d;
+  border: 1px solid #2c2231;
+}
+
+.et-director-msg {
+  max-width: 88%;
+  padding: 8px 12px;
+  border-radius: 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.et-director-msg strong {
+  display: block;
+  font-size: 11px;
+  margin-bottom: 2px;
+  letter-spacing: 0.03em;
+  opacity: 0.8;
+}
+
+.et-director-msg p {
+  margin: 0;
+}
+
+.et-director-msg.bot {
+  align-self: flex-start;
+  background: var(--et-surface);
+  border: 1px solid #2e2233;
+  color: var(--et-text);
+}
+
+.et-director-msg.bot strong {
+  color: #ff8c9b;
+}
+
+.et-director-msg.user {
+  align-self: flex-end;
+  background: rgba(255, 64, 86, 0.16);
+  border: 1px solid rgba(255, 64, 86, 0.36);
+  color: #fff;
+}
+
+.et-director-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.et-director-quick button {
+  font-size: 11.5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+}
+
+.et-director-form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.et-director-form input {
+  flex: 1;
+}
+
+.et-img-preview-media {
+  max-width: 100%;
+  max-height: 440px;
+  border-radius: 12px;
+  border: 1px solid #2c2231;
+  display: block;
+  margin: 0 auto 12px;
+  object-fit: contain;
+  background: #08070c;
+}
+
 

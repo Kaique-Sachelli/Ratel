@@ -17,6 +17,8 @@
   <link rel="stylesheet" href="natural-conversation.css">
   <link rel="stylesheet" href="design-upgrade.css">
   <link rel="stylesheet" href="ratel-2-0.css">
+  <link rel="stylesheet" href="cyber-lab.css">
+  <link rel="stylesheet" href="context-manager.css">
   <script>
     (function () {
       try {
@@ -435,8 +437,9 @@
         </div>
         <div class="et-top-tabs" role="tablist" aria-label="Seções de Funções Extras">
           <button type="button" class="et-tab on" data-et-tab="converter" role="tab" aria-selected="true" title="Conversor Universal de Arquivos">🔄 Conversor</button>
+          <button type="button" class="et-tab" data-et-tab="image" role="tab" aria-selected="false" title="Estúdio de Criação de Imagens IA com Chat do Ratel">🎨 Imagens IA</button>
+          <button type="button" class="et-tab" data-et-tab="video" role="tab" aria-selected="false" title="Configuração, Geração de Vídeo com Chat e Modelos Forge">🎬 Vídeo &amp; Modelos</button>
           <button type="button" class="et-tab" data-et-tab="content" role="tab" aria-selected="false" title="Sistema de Criação de Conteúdo com IA (Ratel + Gemini) — Reels & Carrossel 4 Páginas">🎥 Estúdio IA</button>
-          <button type="button" class="et-tab" data-et-tab="video" role="tab" aria-selected="false" title="Configuração, Geração de Vídeo e Modelos Forge">🎬 Vídeo &amp; Modelos</button>
           <button type="button" class="et-tab" data-et-tab="optimizer" role="tab" aria-selected="false" title="Otimizador de Planilhas IA">📊 Planilhas IA</button>
           <button type="button" class="et-tab" data-et-tab="inspector" role="tab" aria-selected="false" title="Inspetor de Integridade (SHA-256 / MD5) e Extrator de Texto">🔍 Inspetor &amp; Hash</button>
         </div>
@@ -682,6 +685,39 @@
                 </div>
               </div>
 
+              <!-- Chat Diretor com o Ratel para Modificar o Vídeo -->
+              <div class="et-queue-card et-director-card">
+                <div class="et-card-header">
+                  <div>
+                    <h3>💬 Chat com o Ratel · Modificar Vídeo</h3>
+                    <small>Peça alterações em linguagem natural (ex.: "muda para 9:16 vertical, 8s e estilo cyberpunk" ou "deixa mais escuro com chuva").</small>
+                  </div>
+                  <label class="et-director-auto">
+                    <input type="checkbox" id="et-vid-chat-autogen" checked>
+                    <span>Regerar ao enviar</span>
+                  </label>
+                </div>
+
+                <div class="et-director-feed" id="et-vid-chat-feed" aria-live="polite">
+                  <div class="et-director-msg bot">
+                    <strong>Ratel Diretor</strong>
+                    <p>Me diga o que quer criar ou alterar no vídeo — eu ajusto o roteiro e as configurações automaticamente para você.</p>
+                  </div>
+                </div>
+
+                <div class="et-director-quick">
+                  <button type="button" class="ghost" data-et-vid-quick="Muda para 9:16 vertical (Reels) e 8 segundos">9:16 Reels · 8s</button>
+                  <button type="button" class="ghost" data-et-vid-quick="Aplica movimento Zoom Out suave e iluminação mais cinematográfica">Zoom Out + Cinema</button>
+                  <button type="button" class="ghost" data-et-vid-quick="Troca para estilo Cyberpunk Neon com reflexos de chuva à noite">Cyberpunk Neon</button>
+                  <button type="button" class="ghost" data-et-vid-quick="Ativa legendas no vídeo e aumenta para 30 FPS">Com Legenda · 30 FPS</button>
+                </div>
+
+                <form class="et-director-form" id="et-vid-chat-form">
+                  <input type="text" id="et-vid-chat-input" class="et-input" placeholder="Ex.: Deixa mais dramático, muda para vertical 9:16 e coloca 10 segundos…" autocomplete="off">
+                  <button type="submit" class="as-primary" id="et-vid-chat-send">Enviar ajuste ↑</button>
+                </form>
+              </div>
+
               <!-- Gerenciador de Modelos Profissionais Forge (4GB VRAM) + Pipeline 3 Etapas -->
               <div class="et-queue-card et-forge-models-card">
                 <div class="et-card-header">
@@ -845,6 +881,168 @@
           </div>
         </section>
 
+        <!-- ABA: ESTÚDIO DE CRIAÇÃO DE IMAGENS IA (COM CHAT INTERATIVO DO RATEL) -->
+        <section class="et-section" id="et-sec-image" role="tabpanel" hidden>
+          <div class="et-hero-bar">
+            <div>
+              <span class="as-eyebrow">ESTÚDIO DE IMAGENS · STABLE DIFFUSION FORGE 4GB VRAM</span>
+              <h2>Criação e Edição de Imagens IA com o Ratel</h2>
+              <p>Gere imagens locais na sua GPU com Pipeline de 3 Etapas (Comum ou Pro) e converse diretamente com o Ratel no chat abaixo para refinar estilo, iluminação, proporção ou detalhes sem precisar reescrever tudo do zero.</p>
+            </div>
+            <div class="et-badges">
+              <span class="et-badge"><i></i> Pipeline 3 Etapas</span>
+              <span class="et-badge">1:1 · 9:16 · 16:9 · 4:5</span>
+            </div>
+          </div>
+
+          <div class="et-converter-grid">
+            <div class="et-main-col">
+              <div class="et-queue-card">
+                <div class="et-card-header">
+                  <div>
+                    <h3>🎨 Geração de Imagem</h3>
+                    <small>Descreva a imagem que você quer gerar ou peça direto no chat com o Ratel abaixo.</small>
+                  </div>
+                </div>
+
+                <label class="et-field">
+                  <span>Prompt da Imagem</span>
+                  <textarea id="et-img-prompt" class="et-textarea" rows="3" placeholder="Ex.: Escritório futurista da Prifma Core à noite com luzes azul safira e vermelho rubi, estética limpa cinematográfica, alta nitidez."></textarea>
+                </label>
+
+                <div class="et-vid-generate-bar">
+                  <div class="et-vid-spec-pill" id="et-img-spec-summary">1:1 (512×512) · Comum · 22 passos · Forge GPU</div>
+                  <button type="button" class="as-primary et-vid-gen-btn" id="et-img-generate-btn">🎨 Gerar Imagem Agora</button>
+                </div>
+              </div>
+
+              <div class="et-queue-card">
+                <div class="et-card-header">
+                  <div>
+                    <h3>Pré-visualização &amp; Resultado</h3>
+                    <small id="et-img-status-sub">A imagem gerada aparecerá aqui com opções para abrir, salvar ou continuar refinando no chat.</small>
+                  </div>
+                  <button type="button" class="ghost et-discard-btn" id="et-img-discard-btn" hidden>✕ Descartar imagem</button>
+                </div>
+
+                <div id="et-img-stage" class="et-vid-stage">
+                  <div class="et-empty-state">
+                    <span>🖼️</span>
+                    <p>Configure os parâmetros ao lado, escreva o prompt acima e clique em <strong>Gerar Imagem Agora</strong>.</p>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Chat Diretor com o Ratel para Modificar a Imagem -->
+              <div class="et-queue-card et-director-card">
+                <div class="et-card-header">
+                  <div>
+                    <h3>💬 Chat com o Ratel · Modificar Imagem</h3>
+                    <small>Peça ajustes diretos (ex.: "muda para 9:16 vertical", "qualidade Pro e estilo Anime", "deixa iluminação dourada").</small>
+                  </div>
+                  <label class="et-director-auto">
+                    <input type="checkbox" id="et-img-chat-autogen" checked>
+                    <span>Regerar ao enviar</span>
+                  </label>
+                </div>
+
+                <div class="et-director-feed" id="et-img-chat-feed" aria-live="polite">
+                  <div class="et-director-msg bot">
+                    <strong>Ratel Diretor de Arte</strong>
+                    <p>Me diga o que quer criar ou modificar na imagem — eu atualizo o prompt, ajusto proporção/qualidade/estilo e gero a nova versão.</p>
+                  </div>
+                </div>
+
+                <div class="et-director-quick">
+                  <button type="button" class="ghost" data-et-img-quick="Muda para qualidade Pro (3 etapas) e adiciona mais detalhes">Qualidade Pro · +Detalhes</button>
+                  <button type="button" class="ghost" data-et-img-quick="Muda para formato 4:5 (Feed Instagram) com estilo Prifma Core Dark">4:5 · Prifma Dark</button>
+                  <button type="button" class="ghost" data-et-img-quick="Muda para 9:16 vertical com iluminação cinematográfica dramática">9:16 · Cinematográfico</button>
+                  <button type="button" class="ghost" data-et-img-quick="Troca para estilo Cyberpunk Neon com reflexos intensos">Cyberpunk Neon</button>
+                </div>
+
+                <form class="et-director-form" id="et-img-chat-form">
+                  <input type="text" id="et-img-chat-input" class="et-input" placeholder="Ex.: Deixa o fundo mais escuro, muda para 4:5 e ativa qualidade Pro…" autocomplete="off">
+                  <button type="submit" class="as-primary" id="et-img-chat-send">Enviar ajuste ↑</button>
+                </form>
+              </div>
+            </div>
+
+            <aside class="et-side-col">
+              <div class="et-side-card">
+                <div class="et-card-header" style="margin-bottom:12px">
+                  <h3>⚙️ Configuração de Criação de Imagem</h3>
+                </div>
+
+                <label class="et-field">
+                  <span>Proporção de Tela</span>
+                  <select id="et-img-aspect" class="et-select">
+                    <option value="1:1" selected>1:1 — Quadrado (512×512)</option>
+                    <option value="4:5">4:5 — Retrato (Feed Instagram 512×640)</option>
+                    <option value="9:16">9:16 — Vertical (Reels / Stories 448×768)</option>
+                    <option value="16:9">16:9 — Horizontal (YouTube / Banner 768×448)</option>
+                  </select>
+                </label>
+
+                <label class="et-field">
+                  <span>Qualidade / Pipeline</span>
+                  <select id="et-img-quality" class="et-select">
+                    <option value="comum" selected>Comum (1 passada rápida na GPU)</option>
+                    <option value="pro">Pro (Pipeline 3 Etapas · Hires.fix + Juiz IA)</option>
+                  </select>
+                </label>
+
+                <label class="et-field">
+                  <span>Estilo Visual</span>
+                  <select id="et-img-style" class="et-select">
+                    <option value="cinematic" selected>Cinematográfico</option>
+                    <option value="prifma_dark">Prifma Core · Dark Tech</option>
+                    <option value="realistic">Fotorealista / Editorial</option>
+                    <option value="cyberpunk">Cyberpunk Neon</option>
+                    <option value="anime">Anime / Ilustração Vibrante</option>
+                    <option value="minimal">Minimalista Limpo</option>
+                  </select>
+                </label>
+
+                <div class="et-vid-two-col">
+                  <label class="et-field">
+                    <span>Passos: <strong id="et-img-steps-lbl">22</strong></span>
+                    <input type="range" id="et-img-steps" min="14" max="35" step="1" value="22">
+                  </label>
+                  <label class="et-field">
+                    <span>CFG: <strong id="et-img-cfg-lbl">7.0</strong></span>
+                    <input type="range" id="et-img-cfg" min="5" max="11" step="0.5" value="7">
+                  </label>
+                </div>
+
+                <label class="et-field">
+                  <span>Prompt Negativo (O que evitar)</span>
+                  <input type="text" id="et-img-negative" class="et-input" value="blurry, low quality, deformed, ugly, watermark, text, bad anatomy">
+                </label>
+
+                <label class="et-field">
+                  <span>Servidor Stable Diffusion Forge</span>
+                  <input type="text" id="et-img-host" class="et-input" value="http://127.0.0.1:7860">
+                </label>
+
+                <label class="et-check-row">
+                  <input type="checkbox" id="et-img-enhance" checked>
+                  <span>Detalhar prompt automaticamente com Qwen local</span>
+                </label>
+              </div>
+
+              <div class="et-side-card et-history-card">
+                <div class="et-card-header">
+                  <h3>Imagens Geradas</h3>
+                  <button type="button" class="as-link" id="et-img-clear-history-btn">Limpar</button>
+                </div>
+                <div class="et-history-list" id="et-img-history-list">
+                  <div class="et-empty-small">As imagens criadas nesta sessão aparecerão aqui.</div>
+                </div>
+              </div>
+            </aside>
+          </div>
+        </section>
+
         <!-- ABA 5: ESTÚDIO DE CRIAÇÃO DE CONTEÚDO COM IA (RATEL + GEMINI — 9 ETAPAS) -->
         <section class="et-section" id="et-sec-content" role="tabpanel" hidden>
           <div class="et-hero-bar">
@@ -962,21 +1160,52 @@
                 </div>
               </div>
 
+              <!-- Identidade Visual Prifma Core & Google Drive -->
+              <div class="cs-card">
+                <div class="cs-card-head">
+                  <h3>📁 Referências Visuais no Google Drive · Prifma Core</h3>
+                  <button type="button" class="ghost" id="cs-apply-prifma-btn">✨ Aplicar Perfil Prifma Core</button>
+                </div>
+                <div class="cs-two-col">
+                  <label class="et-field">
+                    <span>Link da Pasta do Google Drive (Posts anteriores)</span>
+                    <input type="url" id="cs-drive-url" class="et-input" value="https://drive.google.com/drive/folders/1bCI8EoaN6Z_a-JdLd_ufwBYAhDZ1I-oB?usp=sharing" placeholder="https://drive.google.com/drive/folders/…">
+                  </label>
+                  <label class="et-field">
+                    <span>Site da Empresa</span>
+                    <input type="url" id="cs-website-url" class="et-input" value="https://www.prifmacore.com/" placeholder="https://www.prifmacore.com/">
+                  </label>
+                </div>
+                <label class="et-check-row" style="margin-top:4px">
+                  <input type="checkbox" id="cs-use-drive-refs" checked>
+                  <span>Baixar posts do Drive e enviar as imagens como parâmetro visual para o Gemini</span>
+                </label>
+                <div class="cs-actions-bar">
+                  <button type="button" class="as-primary" id="cs-sync-drive-btn">🔄 Sincronizar Posts do Drive</button>
+                  <span class="et-badge" id="cs-drive-status">Pronto para sincronizar Drive</span>
+                </div>
+                <div id="cs-drive-gallery" class="cs-drive-gallery">
+                  <div class="et-empty-small">Clique em <strong>Sincronizar Posts do Drive</strong> para o Ratel baixar seus posts de referência e o logo da Prifma Core.</div>
+                </div>
+              </div>
+
               <!-- Perfil Editorial do Criador & Credenciais (Expansível) -->
               <div class="cs-card">
                 <div class="cs-card-head">
-                  <h3>✍️ Estilo do Criador, Chaves &amp; Áudio Próprio</h3>
+                  <h3>✍️ Estilo da Prifma Core, Chaves &amp; Áudio Próprio</h3>
                   <button type="button" class="ghost" id="cs-save-cfg-btn">💾 Salvar Perfil</button>
                 </div>
                 <div class="cs-two-col">
                   <label class="et-field">
-                    <span>@ do Criador (Carrossel)</span>
-                    <input type="text" id="cs-handle" class="et-input" value="@ratel.ia">
+                    <span>@ / Site no Rodapé do Carrossel</span>
+                    <input type="text" id="cs-handle" class="et-input" value="prifmacore.com">
                   </label>
                   <label class="et-field">
                     <span>Estilo Visual</span>
                     <select id="cs-style" class="et-select">
-                      <option value="cinematic" selected>Cinematográfico</option>
+                      <option value="prifma_dark" selected>Prifma Core · Dark Tech (#060A14 + Safira/Rubi)</option>
+                      <option value="prifma_light">Prifma Core · Light Editorial (Dot-Grid + Azul/Vermelho)</option>
+                      <option value="cinematic">Cinematográfico</option>
                       <option value="cyberpunk">Cyberpunk Neon</option>
                       <option value="anime">Anime Vibrante</option>
                       <option value="realistic">Editorial Realista</option>
@@ -1231,6 +1460,312 @@
       </footer>
     </section>
 
+    <!-- POP-UP SELETOR DE VERSÃO DO RATEL (Duplo-clique no ícone) -->
+    <div id="version-picker-modal" class="ver-picker-backdrop" role="dialog" aria-modal="true" aria-labelledby="ver-picker-title" hidden>
+      <div class="ver-picker-card">
+        <div class="ver-picker-head">
+          <div>
+            <span class="ver-picker-eyebrow">RATEL MULTIVERSE · SELETOR DE VERSÃO</span>
+            <h2 id="ver-picker-title">Qual versão do Ratel você deseja usar?</h2>
+            <p>Cada ambiente mantém visual e comportamento independentes — o Cyber Lab isola completamente seu dataset de segurança do chat normal.</p>
+          </div>
+          <button type="button" class="ver-picker-close" id="ver-picker-close" aria-label="Fechar">✕</button>
+        </div>
+
+        <div class="ver-picker-grid">
+          <button type="button" class="ver-option opt-standard" data-ratel-version="standard">
+            <div class="ver-option-top">
+              <span class="ver-option-icon" aria-hidden="true">☀️</span>
+              <span class="ver-option-badge">Ativo</span>
+            </div>
+            <strong>Ratel Normal</strong>
+            <p>Chat principal limpo, leve e direto com seus projetos, voz natural e memórias no Obsidian.</p>
+            <div class="ver-option-tags">
+              <span>Chat padrão</span>
+              <span>Sem regras Cyber</span>
+            </div>
+          </button>
+
+          <button type="button" class="ver-option opt-dark" data-ratel-version="dark">
+            <div class="ver-option-top">
+              <span class="ver-option-icon" aria-hidden="true">🔴</span>
+              <span class="ver-option-badge">Ativo</span>
+            </div>
+            <strong>Modo Dark</strong>
+            <p>Arsenal completo com Agentes 3D, Funções Extras, Imagens/Vídeo IA, Estúdio de Conteúdo e Maps.</p>
+            <div class="ver-option-tags">
+              <span>Estúdio IA</span>
+              <span>Funções Extras</span>
+            </div>
+          </button>
+
+          <button type="button" class="ver-option opt-cyber" data-ratel-version="cyber">
+            <div class="ver-option-top">
+              <span class="ver-option-icon" aria-hidden="true">🛡️</span>
+              <span class="ver-option-badge">Ativo</span>
+            </div>
+            <strong>Cyber Lab</strong>
+            <p>Ambiente isolado de cibersegurança (roxo &amp; verde) com modelo híbrido: RAG no seu documento + .gguf dedicado.</p>
+            <div class="ver-option-tags">
+              <span>Isolado</span>
+              <span id="vp-cyber-ds-tag">Dataset + .gguf</span>
+            </div>
+          </button>
+        </div>
+
+        <div class="ver-picker-foot">
+          <span>Dica: dê 2 cliques no ícone do Ratel em qualquer momento para trocar de versão.</span>
+          <span>Esc para fechar</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ÁREA ISOLADA: CYBER LAB (Tema Roxo & Verde + Modelo Híbrido) -->
+    <section id="cyber-lab" class="cyber-lab" aria-label="Ratel Cyber Lab" hidden>
+      <header class="cl-top">
+        <div class="cl-brand" id="cl-brand-trigger" title="Clique 2 vezes para trocar a versão do Ratel">
+          <div class="cl-brand-shield" aria-hidden="true">🛡️</div>
+          <div class="cl-brand-title">
+            <strong>RATEL · CYBER LAB</strong>
+            <small>Ambiente Isolado de Cibersegurança · Modelo Híbrido</small>
+          </div>
+        </div>
+
+        <div class="cl-tabs" role="tablist" aria-label="Seções do Cyber Lab">
+          <button type="button" class="cl-tab on" role="tab" aria-selected="true" data-cl-tab="chat">💬 Chat Isolado</button>
+          <button type="button" class="cl-tab" role="tab" aria-selected="false" data-cl-tab="dataset">📚 Dataset &amp; Modelo Híbrido</button>
+          <button type="button" class="cl-tab" role="tab" aria-selected="false" data-cl-tab="modules">🧩 Funções Cyber</button>
+        </div>
+
+        <div class="cl-top-actions">
+          <button type="button" class="cl-btn" id="cl-switch-version-btn">⇄ Trocar Versão</button>
+          <button type="button" class="cl-btn" id="cl-exit-btn">← Sair</button>
+        </div>
+      </header>
+
+      <div class="cl-body">
+        <div class="cl-status-strip">
+          <span class="cl-pill purple" id="cl-pill-model"><i></i> Modelo: carregando…</span>
+          <span class="cl-pill" id="cl-pill-dataset"><i></i> Dataset: 0 exemplos · RAG ON</span>
+          <span class="cl-pill" id="cl-pill-isolation"><i></i> Isolado do chat comum</span>
+        </div>
+
+        <!-- ABA 1: CHAT ISOLADO -->
+        <div class="cl-section" id="cl-sec-chat" role="tabpanel">
+          <div class="cl-chat-grid">
+            <div class="cl-chat-panel">
+              <div class="cl-chat-feed" id="cl-chat-feed" aria-live="polite"></div>
+              <form class="cl-chat-form" id="cl-chat-form">
+                <textarea id="cl-chat-input" class="cl-chat-input" rows="2" placeholder="Converse no Cyber Lab (o documento de segurança só é aplicado aqui)…"></textarea>
+                <button type="submit" class="cl-btn primary" id="cl-chat-send">Enviar ↑</button>
+              </form>
+            </div>
+
+            <aside class="cl-side-col">
+              <div class="cl-card">
+                <h3>⚙️ Motor Híbrido Ativo</h3>
+                <p>Use seu documento de 1.000 exemplos via busca local (RAG) agora e/ou selecione o modelo <code>.gguf</code> treinado no Colab quando ficar pronto.</p>
+
+                <label class="cl-field">
+                  <span>Modelo exclusivo do Cyber Lab</span>
+                  <select id="cl-side-model-select" class="cl-select"></select>
+                </label>
+
+                <label class="cl-toggle-row">
+                  <span>Aplicar busca no Dataset (RAG)</span>
+                  <input type="checkbox" id="cl-side-rag-toggle" checked>
+                </label>
+
+                <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+                  <button type="button" class="cl-btn" id="cl-side-import-btn">📥 Importar Dataset</button>
+                  <button type="button" class="cl-btn danger" id="cl-clear-chat-btn">🗑️ Limpar Chat</button>
+                </div>
+              </div>
+
+              <div class="cl-card">
+                <h3>📚 Status do Documento</h3>
+                <p id="cl-side-ds-summary">Nenhum dataset carregado ainda.</p>
+              </div>
+
+              <div class="cl-card">
+                <h3>🔒 Garantia de Isolamento</h3>
+                <p>As mensagens deste chat <strong>não</strong> são enviadas ao chat comum nem ao cofre do Obsidian, e seu documento de exemplos <strong>nunca</strong> é lido fora do Cyber Lab.</p>
+              </div>
+            </aside>
+          </div>
+        </div>
+
+        <!-- ABA 2: DATASET & MODELO HÍBRIDO -->
+        <div class="cl-section" id="cl-sec-dataset" role="tabpanel" hidden>
+          <div class="cl-config-grid">
+            <div class="cl-card">
+              <h3>📚 Documento de Exemplos de Segurança (Exclusivo Cyber Lab)</h3>
+              <p id="cl-dataset-meta">Nenhum documento importado ainda.</p>
+
+              <div class="cl-dropzone" id="cl-dataset-dropzone">
+                <strong style="color:#4ade80;display:block;margin-bottom:4px">📥 Arraste seu arquivo aqui ou clique para selecionar</strong>
+                <small>Aceita <code>.jsonl</code> (SFT/DPO), <code>.json</code>, <code>.txt</code> ou <code>.md</code> com 1.000+ exemplos.</small>
+              </div>
+
+              <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+                <button type="button" class="cl-btn primary" id="cl-import-dataset-btn">📂 Selecionar Arquivo</button>
+                <button type="button" class="cl-btn danger" id="cl-clear-dataset-btn">🗑️ Remover Dataset</button>
+              </div>
+
+              <form id="cl-rag-test-form" style="display:flex;gap:8px;margin-top:16px">
+                <input type="text" id="cl-rag-test-input" class="cl-input" placeholder="Testar busca: digite uma pergunta para ver quais exemplos são puxados…">
+                <button type="submit" class="cl-btn">🔎 Testar</button>
+              </form>
+
+              <div class="cl-sample-list" id="cl-sample-list"></div>
+            </div>
+
+            <div style="display:flex;flex-direction:column;gap:14px">
+              <div class="cl-card">
+                <h3>🧠 Modelo Híbrido (RAG + .gguf do Colab)</h3>
+                <p>Quando terminar o treino no Colab, coloque o <code>model.gguf</code> na pasta <code>models/</code> do Ratel, clique em <strong>Re-escanear</strong> e selecione ele abaixo.</p>
+
+                <label class="cl-field">
+                  <span>Modelo dedicado ao Cyber Lab</span>
+                  <select id="cl-model-select" class="cl-select"></select>
+                </label>
+
+                <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+                  <button type="button" class="cl-btn" id="cl-open-models-dir-btn">📂 Abrir pasta models/</button>
+                  <button type="button" class="cl-btn" id="cl-rescan-models-btn">🔄 Re-escanear modelos</button>
+                </div>
+
+                <label class="cl-toggle-row">
+                  <span>Ativar busca RAG no documento (pode usar junto ou separado do .gguf)</span>
+                  <input type="checkbox" id="cl-rag-toggle" checked>
+                </label>
+
+                <label class="cl-field">
+                  <span>Quantos exemplos injetar por mensagem (Top-K · recomendado 4 a 6 para 4GB VRAM)</span>
+                  <input type="number" id="cl-topk-input" class="cl-input" min="1" max="12" value="6">
+                </label>
+              </div>
+
+              <div class="cl-card">
+                <h3>🛡️ Política Base do Cyber Lab</h3>
+                <p>Enviada no topo do prompt somente quando você está dentro do Cyber Lab.</p>
+                <label class="cl-field">
+                  <textarea id="cl-policy-input" class="cl-textarea" rows="5"></textarea>
+                </label>
+                <div style="margin-top:10px">
+                  <button type="button" class="cl-btn primary" id="cl-save-policy-btn">💾 Salvar Política</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ABA 3: FUNÇÕES CYBER (ESTRUTURA MODULAR PARA EXPANSÃO) -->
+        <div class="cl-section" id="cl-sec-modules" role="tabpanel" hidden>
+          <div class="cl-card">
+            <h3>🧩 Hub Modular do Cyber Lab</h3>
+            <p>Esta área já está preparada para receber as novas funções de cibersegurança que você escolher implementar depois. Assim que definir cada ferramenta, plugamos direto aqui como módulo independente.</p>
+
+            <div class="cl-modules-grid">
+              <div class="cl-module-card">
+                <span class="cl-module-badge green">ATIVO</span>
+                <strong>🛡️ Chat Isolado + RAG Híbrido</strong>
+                <p>Conversa dedicada que consulta somente o seu documento de segurança e/ou seu modelo .gguf treinado.</p>
+              </div>
+
+              <div class="cl-module-card slot">
+                <span class="cl-module-badge">SLOT 01 · PRONTO</span>
+                <strong>Nova Função Cyber #1</strong>
+                <p>Espaço reservado para a primeira ferramenta especializada que você quiser criar no Cyber Lab.</p>
+              </div>
+
+              <div class="cl-module-card slot">
+                <span class="cl-module-badge">SLOT 02 · PRONTO</span>
+                <strong>Nova Função Cyber #2</strong>
+                <p>Espaço reservado para ferramentas de auditoria, análise de logs, revisão defensiva de código ou checklists.</p>
+              </div>
+
+              <div class="cl-module-card slot">
+                <span class="cl-module-badge">SLOT 03 · PRONTO</span>
+                <strong>Nova Função Cyber #3</strong>
+                <p>Estrutura extensível — podemos adicionar quantos módulos e abas você quiser neste workspace.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- MODAL: GERENCIADOR INTELIGENTE DE CONTEXTO, CHECKPOINTS (OBSIDIAN) & RAM/VRAM -->
+    <div id="ctx-manager-modal" class="ctx-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="ctx-modal-title" hidden>
+      <div class="ctx-modal-card">
+        <div class="ctx-modal-head">
+          <div>
+            <h2 id="ctx-modal-title">🧠 Gerenciador de Contexto, Checkpoints &amp; RAM</h2>
+            <p>Continuidade automática sem interrupção em tarefas longas + controle inteligente de RAM/VRAM.</p>
+          </div>
+          <button type="button" class="ctx-modal-close" id="ctx-modal-close" aria-label="Fechar">✕</button>
+        </div>
+
+        <div class="ctx-grid">
+          <div class="ctx-box">
+            <h3>📊 Janela de Contexto <span class="ctx-badge" id="ctx-band-badge">0% · Normal</span></h3>
+            <div class="ctx-bar-track"><div class="ctx-bar-fill" id="ctx-bar-fill"></div></div>
+            <div class="ctx-sub" id="ctx-meter-sub">0 / 8.192 tokens usados</div>
+            <div class="ctx-sub" style="margin-top:6px;opacity:.85">
+              Faixas: 0–60% Normal · 60–70% Preparar · 70–80% Checkpoint · 80–85% Renovar &amp; Continuar
+            </div>
+          </div>
+
+          <div class="ctx-box">
+            <h3>💾 Memória RAM &amp; GPU <span class="ctx-badge" id="ctx-ram-badge">--% RAM</span></h3>
+            <div class="ctx-bar-track"><div class="ctx-bar-fill" id="ctx-ram-fill"></div></div>
+            <div class="ctx-sub" id="ctx-ram-sub">Monitorando RAM e modelos ativos…</div>
+            <div class="ctx-actions" style="margin-top:9px">
+              <button type="button" class="ctx-btn" id="ctx-unload-now-btn">🧹 Liberar RAM/VRAM agora</button>
+            </div>
+          </div>
+
+          <div class="ctx-box full">
+            <h3>⚡ Continuidade Automática &amp; Controle de Modelos</h3>
+            <label class="ctx-switch">
+              <span><strong>Auto-renovar contexto (≥80%)</strong> — salva checkpoint no Obsidian e limpa a janela sem perder progresso</span>
+              <input type="checkbox" id="ctx-auto-rotate" checked>
+            </label>
+            <label class="ctx-switch">
+              <span><strong>Continuar tarefas extensas sem parar</strong> — se atingir o limite no meio da tarefa, renova e prossegue sozinho</span>
+              <input type="checkbox" id="ctx-auto-continue" checked>
+            </label>
+            <label class="ctx-switch">
+              <span><strong>Troca exclusiva de GPU (4 GB VRAM)</strong> — libera o LLM antes de gerar imagens/vídeos no Forge</span>
+              <input type="checkbox" id="ctx-gpu-exclusive" checked>
+            </label>
+            <label class="ctx-switch">
+              <span><strong>Descarregar modelo inativo da RAM/VRAM após:</strong></span>
+              <select id="ctx-idle-select" class="ctx-select">
+                <option value="1">1 minuto</option>
+                <option value="3" selected>3 minutos (recomendado)</option>
+                <option value="5">5 minutos</option>
+                <option value="10">10 minutos</option>
+                <option value="20">20 minutos</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="ctx-box full">
+            <h3>🗂️ Notas Vivas no Obsidian (5 Arquivos Editáveis)</h3>
+            <div class="ctx-sub">Atualiza <code>Memoria_Principal.md</code>, <code>Estado_Atual.md</code>, <code>Arquitetura.md</code>, <code>Tarefas.md</code> e <code>Historico.md</code> via escrita atômica segura (sem criar duplicatas no grafo).</div>
+            <div class="ctx-preview-box" id="ctx-cp-preview">Carregando último checkpoint…</div>
+            <div class="ctx-actions">
+              <button type="button" class="ctx-btn primary" id="ctx-rotate-now-btn">🔄 Compactar &amp; Renovar Contexto</button>
+              <button type="button" class="ctx-btn" id="ctx-save-cp-btn">💾 Salvar Checkpoint no Obsidian</button>
+              <button type="button" class="ctx-btn" id="ctx-open-obsidian-dir-btn">📂 Abrir pasta no Obsidian</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div class="toast-stack" id="toast" role="region" aria-label="Avisos do sistema" aria-live="polite"></div>
   </div>
 
@@ -1249,11 +1784,14 @@
   <script src="agent-studio-ui.js"></script>
   <script src="productivity-ui.js"></script>
   <script src="app-builder.js"></script>
+  <script src="media-director-chat.js"></script>
   <script src="extra-tools-ui.js"></script>
   <script src="content-studio-ui.js"></script>
   <script src="design-upgrade.js"></script>
   <script src="ratel-2-0-scenes.js"></script>
   <script src="ratel-2-0-fx.js"></script>
   <script src="ratel-2-0-widgets3d.js"></script>
+  <script src="cyber-lab-ui.js"></script>
+  <script src="context-manager-ui.js"></script>
 </body>
 </html>

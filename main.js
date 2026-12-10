@@ -9,6 +9,9 @@ const { LlamaEngine } = require('./llama-engine');
 const { createDesktopNotifier } = require('./desktop-notifier');
 const { createContentStudio } = require('./content-studio');
 const { createMobileServer } = require('./content-studio-mobile');
+const { CyberLabStore } = require('./cyber-lab');
+const { CheckpointManager } = require('./context-checkpoint-manager');
+const { ResourceManager } = require('./resource-manager');
 const {
   buildWeightedStage1Prompt,
   runThreeStageImagePipeline,
@@ -422,7 +425,7 @@ ipcMain.handle('ollama:warmup', async (_event, { host: customHost, model }) => {
         body: JSON.stringify({
           model,
           messages: [],
-          keep_alive: '30m'
+          keep_alive: getResourceManager().getKeepAliveString()
         })
       });
       return true;
@@ -760,6 +763,7 @@ ipcMain.on('ollama:chat-stream', async (event, payload) => {
 
   // Caminho 1: Motor nativo llama.cpp (roda modelos GGUF locais como qwen3.5:4b direto na GPU sem precisar do Ollama)
   if (llamaEngine.canServeModel(model)) {
+    getResourceManager().touchActivity('llm');
     try {
       await llamaEngine.streamChat({
         model,
@@ -777,14 +781,16 @@ ipcMain.on('ollama:chat-stream', async (event, payload) => {
             });
           }
         },
-        onDone: ({ promptTokens, completionTokens, totalTokens }) => {
+        onDone: ({ promptTokens, completionTokens, totalTokens, doneReason }) => {
           activeStreams.delete(requestId);
+          getResourceManager().touchActivity('llm');
           if (!event.sender.isDestroyed()) {
             event.sender.send('ollama:chat-done', {
               requestId,
               promptTokens,
               completionTokens,
-              totalTokens
+              totalTokens,
+              doneReason: doneReason || 'stop'
             });
           }
         }
@@ -813,13 +819,15 @@ ipcMain.on('ollama:chat-stream', async (event, payload) => {
   const hasOptions = Object.keys(optionsObj).length > 0;
 
   try {
+    const keepAlive = getResourceManager().getKeepAliveString();
+    getResourceManager().touchActivity('llm');
     const reqBody = {
       model,
       messages,
       stream: true,
       think: wantThink,
       ...(hasOptions ? { options: optionsObj } : {}),
-      keep_alive: '30m'
+      keep_alive: keepAlive
     };
 
     const attempt = await postChatRequest(candidates, reqBody, ctrl.signal);
@@ -833,7 +841,7 @@ ipcMain.on('ollama:chat-stream', async (event, payload) => {
           messages,
           stream: true,
           ...(hasOptions ? { options: optionsObj } : {}),
-          keep_alive: '30m'
+          keep_alive: keepAlive
         },
         ctrl.signal
       );
@@ -855,7 +863,7 @@ ipcMain.on('ollama:chat-stream', async (event, payload) => {
           messages: textOnlyMessages,
           stream: true,
           ...(hasOptions ? { options: optionsObj } : {}),
-          keep_alive: '30m'
+          keep_alive: keepAlive
         },
         ctrl.signal
       );
@@ -902,6 +910,7 @@ ipcMain.on('ollama:chat-stream', async (event, payload) => {
     let buffer = '';
     let promptTokens = 0;
     let completionTokens = 0;
+    let doneReason = '';
 
     while (true) {
       const { value, done } = await reader.read();
@@ -929,6 +938,7 @@ ipcMain.on('ollama:chat-stream', async (event, payload) => {
           }
           if (typeof parsed.prompt_eval_count === 'number') promptTokens = parsed.prompt_eval_count;
           if (typeof parsed.eval_count === 'number') completionTokens = parsed.eval_count;
+          if (typeof parsed.done_reason === 'string' && parsed.done_reason) doneReason = parsed.done_reason;
           const content = parsed.message && typeof parsed.message.content === 'string'
             ? parsed.message.content
             : '';
@@ -969,7 +979,8 @@ ipcMain.on('ollama:chat-stream', async (event, payload) => {
         requestId,
         promptTokens,
         completionTokens,
-        totalTokens: promptTokens + completionTokens
+        totalTokens: promptTokens + completionTokens,
+        doneReason: doneReason || 'stop'
       });
     }
   } catch (err) {
@@ -2887,6 +2898,14 @@ ipcMain.handle('content-studio:pause', () => ({ ok: true, ...contentStudio.pause
 ipcMain.handle('content-studio:resume', () => ({ ok: true, ...contentStudio.resume(), mobile: contentStudioMobile.status() }));
 ipcMain.handle('content-studio:cancel', () => ({ ok: true, ...contentStudio.cancel(), mobile: contentStudioMobile.status() }));
 ipcMain.handle('content-studio:approve', () => ({ ...contentStudio.approveDeliverable(), mobile: contentStudioMobile.status() }));
+ipcMain.handle('content-studio:sync-drive', async (_e, folderUrl) => {
+  const res = await contentStudio.syncDriveReferences(folderUrl || '');
+  return { ...res, ...contentStudio.getSnapshot(), mobile: contentStudioMobile.status() };
+});
+ipcMain.handle('content-studio:apply-prifma', () => {
+  const res = contentStudio.applyPrifmaBrandPreset();
+  return { ...res, ...contentStudio.getSnapshot(), mobile: contentStudioMobile.status() };
+});
 ipcMain.handle('content-studio:open-gemini', (_e, payload) => {
   const prompt = typeof payload === 'string' ? payload : (payload?.prompt || '');
   return contentStudio.openGeminiWindow(prompt);
@@ -2935,6 +2954,113 @@ ipcMain.handle('content-studio:mobile-stop', async () => {
     mainWindow.webContents.send('content-studio:changed', { ...contentStudio.getSnapshot(), mobile: st });
   }
   return st;
+});
+
+// Cyber Lab — Ambiente Isolado de Cibersegurança (Modelo Híbrido: RAG 1.000+ exemplos + .gguf dedicado)
+let cyberLabStoreInstance = null;
+function getCyberLabStore() {
+  if (!cyberLabStoreInstance) {
+    cyberLabStoreInstance = new CyberLabStore({
+      dataDir: path.join(app.getPath('userData'), 'cyber-lab')
+    });
+  }
+  return cyberLabStoreInstance;
+}
+
+ipcMain.handle('cyber-lab:load', () => getCyberLabStore().getState());
+ipcMain.handle('cyber-lab:save-config', (_e, patch) => getCyberLabStore().updateConfig(patch || {}));
+ipcMain.handle('cyber-lab:pick-dataset', async () => {
+  const res = await dialog.showOpenDialog(mainWindow || undefined, {
+    title: 'Selecionar documento de exemplos de segurança (Cyber Lab)',
+    properties: ['openFile'],
+    filters: [
+      { name: 'Datasets & Documentos', extensions: ['jsonl', 'json', 'txt', 'md'] },
+      { name: 'Todos os arquivos', extensions: ['*'] }
+    ]
+  });
+  if (res.canceled || !res.filePaths || !res.filePaths[0]) return { ok: false, canceled: true };
+  try {
+    const state = getCyberLabStore().importDatasetFromFile(res.filePaths[0]);
+    return { ok: true, state };
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Erro ao importar dataset.' };
+  }
+});
+ipcMain.handle('cyber-lab:import-dataset', (_e, filePath) => {
+  try {
+    const state = getCyberLabStore().importDatasetFromFile(filePath);
+    return { ok: true, state };
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Erro ao importar dataset.' };
+  }
+});
+ipcMain.handle('cyber-lab:clear-dataset', () => getCyberLabStore().clearDataset());
+ipcMain.handle('cyber-lab:build-context', (_e, query) => getCyberLabStore().buildContextForQuery(query || ''));
+ipcMain.handle('cyber-lab:save-history', (_e, history) => getCyberLabStore().saveHistory(history || []));
+ipcMain.handle('cyber-lab:clear-history', () => getCyberLabStore().clearHistory());
+ipcMain.handle('cyber-lab:open-models-dir', async () => {
+  const modelsDir = path.join(__dirname, 'models');
+  fs.mkdirSync(modelsDir, { recursive: true });
+  await shell.openPath(modelsDir);
+  return { ok: true, path: modelsDir };
+});
+
+// Gerenciador Inteligente de Contexto, Checkpoints (Obsidian) & Recursos (RAM/VRAM)
+let checkpointManagerInstance = null;
+let resourceManagerInstance = null;
+
+function getCheckpointManager() {
+  if (!checkpointManagerInstance) {
+    checkpointManagerInstance = new CheckpointManager({
+      fallbackDir: path.join(app.getPath('userData'), 'checkpoints'),
+      getVaultPath: () => {
+        try {
+          const obs = memoryManager?.store?.data?.obsidian;
+          return obs && obs.enabled && obs.path ? obs.path : null;
+        } catch (_) {
+          return null;
+        }
+      },
+      llamaEngine
+    });
+  }
+  return checkpointManagerInstance;
+}
+
+function getResourceManager() {
+  if (!resourceManagerInstance) {
+    resourceManagerInstance = new ResourceManager({
+      dataDir: path.join(app.getPath('userData'), 'resources'),
+      llamaEngine
+    });
+    resourceManagerInstance.startMonitor(15000);
+  }
+  return resourceManagerInstance;
+}
+
+ipcMain.handle('context:get-config', () => getCheckpointManager().getConfig());
+ipcMain.handle('context:update-config', (_e, patch) => getCheckpointManager().updateConfig(patch || {}));
+ipcMain.handle('context:create-checkpoint', async (_e, payload) => {
+  try {
+    return await getCheckpointManager().createCheckpoint(payload || {});
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Erro ao criar checkpoint.' };
+  }
+});
+ipcMain.handle('context:get-latest', (_e, chatId) => getCheckpointManager().getLatestForChat(chatId));
+ipcMain.handle('context:open-dir', async (_e, projectName) => {
+  const dir = getCheckpointManager().resolveProjectDir(projectName || 'Geral');
+  fs.mkdirSync(dir, { recursive: true });
+  await shell.openPath(dir);
+  return { ok: true, path: dir };
+});
+
+ipcMain.handle('resources:get-status', () => getResourceManager().getStatus());
+ipcMain.handle('resources:update-config', (_e, patch) => getResourceManager().updateConfig(patch || {}));
+ipcMain.handle('resources:unload-all', async (_e, opts) => getResourceManager().unloadModels(opts || {}));
+ipcMain.handle('resources:acquire-gpu', async (_e, payload) => {
+  const owner = payload?.owner || 'llm';
+  return getResourceManager().acquireGpuFor(owner, payload || {});
 });
 const desktopNotifier = createDesktopNotifier({
   app,
@@ -3039,6 +3165,10 @@ app.whenReady().then(async () => {
       } catch (err) {
         console.error('Sincronização do cofre:', err.message);
       }
+      try {
+        getResourceManager();
+        getCheckpointManager();
+      } catch (_) {}
     })
     .catch(() => {});
 

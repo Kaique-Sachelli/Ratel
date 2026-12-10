@@ -126,6 +126,7 @@
     });
     const sections = {
       converter: el('et-sec-converter'),
+      image: el('et-sec-image'),
       content: el('et-sec-content'),
       video: el('et-sec-video'),
       optimizer: el('et-sec-optimizer'),
@@ -1261,6 +1262,364 @@
     el('et-forge-refresh-models-btn')?.addEventListener('click', () => loadForgeModelsCatalog());
     el('et-forge-apply-model-btn')?.addEventListener('click', () => handleApplyForgeModel());
     el('et-forge-dl-cancel-btn')?.addEventListener('click', () => handleCancelForgeDownload());
+
+    // ========================================================================
+    // Chat Diretor de Vídeo + Estúdio de Imagens IA com Chat do Ratel
+    // ========================================================================
+    const videoChatHistory = [];
+    const imageChatHistory = [];
+    let imageHistory = [];
+    let imageGenerating = false;
+    let abortImageGen = null;
+
+    function appendDirectorMsg(feedId, role, text) {
+      const feed = el(feedId);
+      if (!feed) return;
+      const div = document.createElement('div');
+      div.className = `et-director-msg ${role}`;
+      const who = document.createElement('strong');
+      who.textContent = role === 'user' ? 'Você' : (feedId.includes('img') ? 'Ratel Diretor de Arte' : 'Ratel Diretor');
+      const p = document.createElement('p');
+      p.textContent = String(text || '');
+      div.append(who, p);
+      feed.append(div);
+      feed.scrollTop = feed.scrollHeight;
+    }
+
+    function applyVideoPatchToUI(patch = {}) {
+      if (patch.aspectRatio && el('et-vid-aspect')) el('et-vid-aspect').value = patch.aspectRatio;
+      if (patch.resolution && el('et-vid-resolution')) el('et-vid-resolution').value = patch.resolution;
+      if (patch.fps && el('et-vid-fps')) el('et-vid-fps').value = String(patch.fps);
+      if (patch.durationSeconds && el('et-vid-duration')) el('et-vid-duration').value = String(patch.durationSeconds);
+      if (patch.cameraMotion && el('et-vid-motion')) el('et-vid-motion').value = patch.cameraMotion;
+      if (patch.visualStyle && el('et-vid-style')) el('et-vid-style').value = patch.visualStyle;
+      if (typeof patch.showSubtitles === 'boolean' && el('et-vid-subtitles')) el('et-vid-subtitles').checked = patch.showSubtitles;
+      updateVideoSpecSummary();
+    }
+
+    async function handleVideoDirectorMessage(rawText) {
+      const instruction = String(rawText || '').trim();
+      if (!instruction) return;
+      const sendBtn = el('et-vid-chat-send');
+      const inputEl = el('et-vid-chat-input');
+      if (inputEl) inputEl.value = '';
+      appendDirectorMsg('et-vid-chat-feed', 'user', instruction);
+      videoChatHistory.push({ role: 'user', text: instruction });
+
+      if (sendBtn) { sendBtn.disabled = true; sendBtn.textContent = 'Pensando…'; }
+      try {
+        const director = window.RatelMediaDirector;
+        const currentPrompt = el('et-vid-prompt')?.value?.trim() || '';
+        const currentConfig = readVideoConfigFromUI();
+        const ollamaHost = (typeof S !== 'undefined' && S.ollamaHost) || 'http://127.0.0.1:11434';
+        const ollamaModel = (typeof S !== 'undefined' && S.model && !String(S.model).startsWith('agent:')) ? S.model : 'qwen3.5:4b';
+
+        const res = director
+          ? await director.refineMediaWithRatel({
+              mediaType: 'video',
+              instruction,
+              currentPrompt,
+              currentConfig,
+              history: videoChatHistory,
+              ollamaHost,
+              ollamaModel
+            })
+          : { updatedPrompt: currentPrompt ? `${currentPrompt}. ${instruction}` : instruction, configPatch: {}, assistantReply: 'Prompt atualizado!', shouldRegenerate: true };
+
+        if (el('et-vid-prompt')) el('et-vid-prompt').value = res.updatedPrompt;
+        applyVideoPatchToUI(res.configPatch || {});
+        appendDirectorMsg('et-vid-chat-feed', 'bot', res.assistantReply);
+        videoChatHistory.push({ role: 'bot', text: res.assistantReply });
+
+        if (res.shouldRegenerate && el('et-vid-chat-autogen')?.checked && !videoGenerating) {
+          handleGenerateVideo();
+        }
+      } finally {
+        if (sendBtn) { sendBtn.disabled = false; sendBtn.textContent = 'Enviar ajuste ↑'; }
+      }
+    }
+
+    el('et-vid-chat-form')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      handleVideoDirectorMessage(el('et-vid-chat-input')?.value || '');
+    });
+    document.querySelectorAll('[data-et-vid-quick]').forEach((btn) => {
+      btn.addEventListener('click', () => handleVideoDirectorMessage(btn.dataset.etVidQuick));
+    });
+
+    // --- Estúdio de Criação de Imagens IA ---
+    function readImageConfigFromUI() {
+      const aspect = el('et-img-aspect')?.value || '1:1';
+      const dims = window.RatelMediaDirector?.IMAGE_DIMENSIONS?.[aspect] || { width: 512, height: 512 };
+      const steps = Number(el('et-img-steps')?.value) || 22;
+      const cfgScale = Number(el('et-img-cfg')?.value) || 7;
+      return {
+        aspectRatio: aspect,
+        width: dims.width,
+        height: dims.height,
+        qualityMode: el('et-img-quality')?.value || 'comum',
+        visualStyle: el('et-img-style')?.value || 'cinematic',
+        steps,
+        cfgScale,
+        negativePrompt: el('et-img-negative')?.value?.trim() || '',
+        forgeHost: el('et-img-host')?.value?.trim() || 'http://127.0.0.1:7860',
+        enhancePrompt: el('et-img-enhance')?.checked !== false
+      };
+    }
+
+    function updateImageSpecSummary() {
+      const cfg = readImageConfigFromUI();
+      if (el('et-img-steps-lbl')) el('et-img-steps-lbl').textContent = String(cfg.steps);
+      if (el('et-img-cfg-lbl')) el('et-img-cfg-lbl').textContent = cfg.cfgScale.toFixed(1);
+      const pill = el('et-img-spec-summary');
+      if (pill) {
+        const qLabel = cfg.qualityMode === 'pro' ? 'Pro (3 Etapas)' : 'Comum';
+        pill.textContent = `${cfg.aspectRatio} (${cfg.width}×${cfg.height}) · ${qLabel} · ${cfg.steps} passos · CFG ${cfg.cfgScale.toFixed(1)}`;
+      }
+    }
+
+    function renderImageHistory() {
+      const list = el('et-img-history-list');
+      if (!list) return;
+      if (!imageHistory.length) {
+        list.innerHTML = '<div class="et-empty-small">As imagens criadas nesta sessão aparecerão aqui.</div>';
+        return;
+      }
+      list.replaceChildren();
+      for (const item of imageHistory) {
+        const row = document.createElement('div');
+        row.className = 'et-history-item';
+        const title = document.createElement('strong');
+        title.textContent = item.prompt.slice(0, 60);
+        const sub = document.createElement('small');
+        sub.textContent = `${item.width}×${item.height} · ${item.qualityMode === 'pro' ? 'Pro' : 'Comum'} · ${item.at}`;
+        const btns = document.createElement('div');
+        btns.className = 'et-history-btns';
+        const viewBtn = document.createElement('button');
+        viewBtn.type = 'button';
+        viewBtn.className = 'ghost';
+        viewBtn.textContent = 'Ver';
+        viewBtn.onclick = () => showImageResult(item);
+        const openBtn = document.createElement('button');
+        openBtn.type = 'button';
+        openBtn.className = 'ghost';
+        openBtn.textContent = 'Abrir';
+        openBtn.onclick = () => item.filePath && api?.converterOpenFile?.(item.filePath);
+        btns.append(viewBtn, openBtn);
+        row.append(title, sub, btns);
+        list.append(row);
+      }
+    }
+
+    function showImageResult(item) {
+      const stage = el('et-img-stage');
+      const discardBtn = el('et-img-discard-btn');
+      if (discardBtn) discardBtn.hidden = false;
+      if (!stage) return;
+      stage.innerHTML = '';
+
+      const box = document.createElement('div');
+      box.className = 'et-vid-player-box';
+      const img = document.createElement('img');
+      img.className = 'et-img-preview-media';
+      img.src = item.dataUrl || (item.filePath ? 'file:///' + item.filePath.replace(/\\/g, '/') : '');
+      img.alt = item.prompt;
+      box.append(img);
+
+      const grid = document.createElement('div');
+      grid.className = 'et-meta-grid';
+      grid.style.width = '100%';
+      grid.innerHTML = `
+        <div class="et-meta-box"><span>Resolução</span><strong>${item.width}×${item.height} (${item.aspectRatio})</strong></div>
+        <div class="et-meta-box"><span>Qualidade</span><strong>${item.qualityMode === 'pro' ? 'Pro · Pipeline 3 Etapas' : 'Comum (Rápido)'}</strong></div>
+        <div class="et-meta-box"><span>Passos &amp; CFG</span><strong>${item.steps} passos · CFG ${item.cfgScale}</strong></div>
+      `;
+
+      const actions = document.createElement('div');
+      actions.className = 'et-history-btns';
+      if (item.filePath) {
+        const openBtn = document.createElement('button');
+        openBtn.type = 'button';
+        openBtn.className = 'as-primary';
+        openBtn.textContent = '▶ Abrir Imagem (PNG)';
+        openBtn.onclick = () => api?.converterOpenFile?.(item.filePath);
+
+        const saveBtn = document.createElement('button');
+        saveBtn.type = 'button';
+        saveBtn.className = 'ghost';
+        saveBtn.textContent = '💾 Salvar Cópia…';
+        saveBtn.onclick = async () => {
+          const saved = await window.ForgeClient?.saveImage?.({ sourcePath: item.filePath, prompt: item.prompt });
+          if (saved?.ok) notify('Cópia da imagem salva com sucesso!', { tab: 'image' });
+        };
+
+        const revealBtn = document.createElement('button');
+        revealBtn.type = 'button';
+        revealBtn.className = 'ghost';
+        revealBtn.textContent = 'Mostrar na Pasta';
+        revealBtn.onclick = () => api?.converterRevealFile?.(item.filePath);
+
+        actions.append(openBtn, saveBtn, revealBtn);
+      }
+
+      stage.append(box, grid, actions);
+    }
+
+    function discardImageResult() {
+      if (typeof abortImageGen === 'function') {
+        try { abortImageGen(); } catch (_) {}
+        abortImageGen = null;
+      }
+      imageGenerating = false;
+      const genBtn = el('et-img-generate-btn');
+      if (genBtn) { genBtn.disabled = false; genBtn.textContent = '🎨 Gerar Imagem Agora'; }
+      if (el('et-img-discard-btn')) el('et-img-discard-btn').hidden = true;
+      if (el('et-img-stage')) {
+        el('et-img-stage').innerHTML = '<div class="et-empty-state"><span>🖼️</span><p>Configure os parâmetros ao lado, escreva o prompt acima e clique em <strong>Gerar Imagem Agora</strong>.</p></div>';
+      }
+    }
+
+    function handleGenerateImage() {
+      if (imageGenerating) return;
+      const rawPrompt = el('et-img-prompt')?.value?.trim() || '';
+      if (!rawPrompt) {
+        notify('Escreva o prompt da imagem ou peça no chat com o Ratel.', { tab: 'image' });
+        el('et-img-prompt')?.focus();
+        return;
+      }
+      if (!window.ForgeClient?.generateImage) {
+        notify('Módulo Stable Diffusion Forge não disponível.', { tab: 'image' });
+        return;
+      }
+
+      const cfg = readImageConfigFromUI();
+      const styleHint = window.RatelMediaDirector?.IMAGE_STYLE_TAGS?.[cfg.visualStyle] || '';
+      const fullPrompt = styleHint ? `${rawPrompt}, ${styleHint}` : rawPrompt;
+      window.ForgeClient.setHost(cfg.forgeHost);
+      api?.resourcesAcquireGpu?.('forge', { ollamaHost: (typeof S !== 'undefined' && S.ollamaHost) || 'http://127.0.0.1:11434' }).catch?.(() => {});
+
+      imageGenerating = true;
+      const genBtn = el('et-img-generate-btn');
+      const stage = el('et-img-stage');
+      if (genBtn) { genBtn.disabled = true; genBtn.textContent = '⏳ Gerando Imagem…'; }
+      if (el('et-img-discard-btn')) el('et-img-discard-btn').hidden = false;
+      if (stage) {
+        stage.innerHTML = `<div class="et-empty-state"><span>🎨</span><p id="et-img-live-progress">Iniciando Stable Diffusion Forge (${cfg.width}×${cfg.height} · ${cfg.qualityMode === 'pro' ? 'Pro 3 Etapas' : 'Comum'})…</p></div>`;
+      }
+
+      const ollamaHost = (typeof S !== 'undefined' && S.ollamaHost) || 'http://127.0.0.1:11434';
+      abortImageGen = window.ForgeClient.generateImage({
+        prompt: fullPrompt,
+        negativePrompt: cfg.negativePrompt,
+        enhancePrompt: cfg.enhancePrompt,
+        qualityMode: cfg.qualityMode,
+        width: cfg.width,
+        height: cfg.height,
+        steps: cfg.steps,
+        cfgScale: cfg.cfgScale,
+        ollamaHost,
+        onStatus: (st) => {
+          const pEl = el('et-img-live-progress');
+          if (pEl && st?.message) pEl.textContent = st.message;
+        },
+        onDone: (done) => {
+          imageGenerating = false;
+          abortImageGen = null;
+          if (genBtn) { genBtn.disabled = false; genBtn.textContent = '🎨 Gerar Imagem Agora'; }
+          const item = {
+            prompt: rawPrompt,
+            dataUrl: done?.dataUrl || (done?.base64 ? `data:image/png;base64,${done.base64}` : ''),
+            filePath: done?.filePath || '',
+            width: done?.width || cfg.width,
+            height: done?.height || cfg.height,
+            aspectRatio: cfg.aspectRatio,
+            qualityMode: cfg.qualityMode,
+            steps: cfg.steps,
+            cfgScale: cfg.cfgScale,
+            at: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+          };
+          imageHistory.unshift(item);
+          renderImageHistory();
+          showImageResult(item);
+          notify(`Imagem gerada (${item.width}×${item.height})!`, { title: '🎨 Imagem Concluída!', tab: 'image', revealPath: item.filePath });
+        },
+        onError: (err) => {
+          imageGenerating = false;
+          abortImageGen = null;
+          if (genBtn) { genBtn.disabled = false; genBtn.textContent = '🎨 Gerar Imagem Agora'; }
+          const msg = err?.text || err?.message || 'Erro ao gerar imagem no Forge.';
+          if (stage) stage.innerHTML = `<p style="color:#ff6b7d">${msg}</p>`;
+          notify(msg, { title: 'Erro ao Gerar Imagem', tab: 'image' });
+        }
+      });
+    }
+
+    function applyImagePatchToUI(patch = {}) {
+      if (patch.aspectRatio && el('et-img-aspect')) el('et-img-aspect').value = patch.aspectRatio;
+      if (patch.qualityMode && el('et-img-quality')) el('et-img-quality').value = patch.qualityMode;
+      if (patch.visualStyle && el('et-img-style')) el('et-img-style').value = patch.visualStyle;
+      if (patch.steps && el('et-img-steps')) el('et-img-steps').value = String(patch.steps);
+      if (patch.cfgScale && el('et-img-cfg')) el('et-img-cfg').value = String(patch.cfgScale);
+      updateImageSpecSummary();
+    }
+
+    async function handleImageDirectorMessage(rawText) {
+      const instruction = String(rawText || '').trim();
+      if (!instruction) return;
+      const sendBtn = el('et-img-chat-send');
+      const inputEl = el('et-img-chat-input');
+      if (inputEl) inputEl.value = '';
+      appendDirectorMsg('et-img-chat-feed', 'user', instruction);
+      imageChatHistory.push({ role: 'user', text: instruction });
+
+      if (sendBtn) { sendBtn.disabled = true; sendBtn.textContent = 'Pensando…'; }
+      try {
+        const director = window.RatelMediaDirector;
+        const currentPrompt = el('et-img-prompt')?.value?.trim() || '';
+        const currentConfig = readImageConfigFromUI();
+        const ollamaHost = (typeof S !== 'undefined' && S.ollamaHost) || 'http://127.0.0.1:11434';
+        const ollamaModel = (typeof S !== 'undefined' && S.model && !String(S.model).startsWith('agent:')) ? S.model : 'qwen3.5:4b';
+
+        const res = director
+          ? await director.refineMediaWithRatel({
+              mediaType: 'image',
+              instruction,
+              currentPrompt,
+              currentConfig,
+              history: imageChatHistory,
+              ollamaHost,
+              ollamaModel
+            })
+          : { updatedPrompt: currentPrompt ? `${currentPrompt}. ${instruction}` : instruction, configPatch: {}, assistantReply: 'Prompt atualizado!', shouldRegenerate: true };
+
+        if (el('et-img-prompt')) el('et-img-prompt').value = res.updatedPrompt;
+        applyImagePatchToUI(res.configPatch || {});
+        appendDirectorMsg('et-img-chat-feed', 'bot', res.assistantReply);
+        imageChatHistory.push({ role: 'bot', text: res.assistantReply });
+
+        if (res.shouldRegenerate && el('et-img-chat-autogen')?.checked && !imageGenerating) {
+          handleGenerateImage();
+        }
+      } finally {
+        if (sendBtn) { sendBtn.disabled = false; sendBtn.textContent = 'Enviar ajuste ↑'; }
+      }
+    }
+
+    ['et-img-aspect', 'et-img-quality', 'et-img-style', 'et-img-steps', 'et-img-cfg'].forEach((id) => {
+      el(id)?.addEventListener('input', () => updateImageSpecSummary());
+      el(id)?.addEventListener('change', () => updateImageSpecSummary());
+    });
+    el('et-img-generate-btn')?.addEventListener('click', () => handleGenerateImage());
+    el('et-img-discard-btn')?.addEventListener('click', () => discardImageResult());
+    el('et-img-clear-history-btn')?.addEventListener('click', () => { imageHistory = []; renderImageHistory(); });
+    el('et-img-chat-form')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      handleImageDirectorMessage(el('et-img-chat-input')?.value || '');
+    });
+    document.querySelectorAll('[data-et-img-quick]').forEach((btn) => {
+      btn.addEventListener('click', () => handleImageDirectorMessage(btn.dataset.etImgQuick));
+    });
+    updateImageSpecSummary();
 
     if (api?.onForgeModelsDownloadProgress) {
       api.onForgeModelsDownloadProgress((prog) => {

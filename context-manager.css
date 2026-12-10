@@ -1,0 +1,258 @@
+/* ==========================================================================
+   RATEL · Gerenciador Inteligente de Contexto, Checkpoints (Obsidian) & RAM
+   ========================================================================== */
+
+/* Cartão inline de Checkpoint dentro do fluxo do chat */
+.ctx-cp-banner {
+  margin: 14px auto;
+  max-width: 740px;
+  padding: 11px 15px;
+  border-radius: 13px;
+  background: linear-gradient(135deg, rgba(232, 163, 23, 0.12), rgba(124, 58, 237, 0.1));
+  border: 1px solid rgba(232, 163, 23, 0.34);
+  font-size: 12px;
+  line-height: 1.48;
+  color: var(--tx, #e8e6e1);
+}
+
+.ctx-cp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ctx-cp-head strong {
+  color: #fbbf24;
+  font-size: 12px;
+  letter-spacing: 0.01em;
+}
+
+.ctx-cp-head span {
+  font: 600 10.5px/1 var(--font-mono, ui-monospace, monospace);
+  color: var(--mu, #a8a29e);
+}
+
+.ctx-cp-banner p {
+  margin: 6px 0 0;
+  color: var(--mu, #c6c1b8);
+  font-size: 11.5px;
+}
+
+/* Estados extras da pílula #tok-btn */
+#tok-btn.prep {
+  border-color: rgba(251, 191, 36, 0.45) !important;
+  color: #fde68a !important;
+}
+
+#tok-btn.warn {
+  border-color: rgba(249, 115, 22, 0.6) !important;
+  color: #fdba74 !important;
+}
+
+#tok-btn.crit {
+  border-color: rgba(244, 63, 94, 0.72) !important;
+  color: #fda4af !important;
+  box-shadow: 0 0 12px rgba(244, 63, 94, 0.2);
+}
+
+/* Modal do Gerenciador de Contexto & RAM/VRAM */
+.ctx-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9400;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(6, 5, 10, 0.72);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.ctx-modal-backdrop[hidden] {
+  display: none !important;
+}
+
+.ctx-modal-card {
+  width: min(680px, 100%);
+  max-height: 88vh;
+  overflow-y: auto;
+  border-radius: 20px;
+  background: linear-gradient(160deg, rgba(20, 17, 24, 0.97), rgba(12, 10, 16, 0.99));
+  border: 1px solid rgba(232, 163, 23, 0.28);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.6);
+  padding: 22px 24px;
+  color: #f2efe9;
+}
+
+.ctx-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.ctx-modal-head h2 {
+  margin: 0;
+  font: 500 19px/1.25 var(--font-serif, Newsreader, Georgia, serif);
+  color: #fff;
+}
+
+.ctx-modal-head p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #a9a29d;
+}
+
+.ctx-modal-close {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.04);
+  color: #ddd;
+  cursor: pointer;
+}
+
+.ctx-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ctx-box {
+  border-radius: 14px;
+  padding: 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ctx-box.full {
+  grid-column: 1 / -1;
+}
+
+.ctx-box h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ctx-badge {
+  font: 700 10px/1 var(--font-mono, monospace);
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(34, 197, 94, 0.14);
+  border: 1px solid rgba(34, 197, 94, 0.36);
+  color: #86efac;
+}
+
+.ctx-badge.prep { background: rgba(251, 191, 36, 0.15); border-color: rgba(251, 191, 36, 0.4); color: #fde68a; }
+.ctx-badge.warn { background: rgba(249, 115, 22, 0.16); border-color: rgba(249, 115, 22, 0.45); color: #fdba74; }
+.ctx-badge.crit { background: rgba(244, 63, 94, 0.16); border-color: rgba(244, 63, 94, 0.48); color: #fda4af; }
+
+.ctx-bar-track {
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  margin: 8px 0 6px;
+}
+
+.ctx-bar-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #22c55e, #e8a317);
+  transition: width 240ms ease;
+}
+
+.ctx-bar-fill.warn { background: linear-gradient(90deg, #f59e0b, #f97316); }
+.ctx-bar-fill.crit { background: linear-gradient(90deg, #f97316, #f43f5e); }
+
+.ctx-sub {
+  font-size: 11.5px;
+  color: #ada69f;
+  line-height: 1.45;
+}
+
+.ctx-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  margin-top: 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 12px;
+}
+
+.ctx-switch input[type="checkbox"] {
+  accent-color: #e8a317;
+  width: 16px;
+  height: 16px;
+}
+
+.ctx-select {
+  background: #14111a;
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 5px 8px;
+  font-size: 12px;
+}
+
+.ctx-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.ctx-btn {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: #f3efe9;
+  border-radius: 10px;
+  padding: 7px 12px;
+  font: 600 12px/1.2 var(--font-sans, Manrope, system-ui, sans-serif);
+  cursor: pointer;
+  transition: all 140ms ease;
+}
+
+.ctx-btn:hover {
+  border-color: rgba(232, 163, 23, 0.5);
+  background: rgba(232, 163, 23, 0.12);
+}
+
+.ctx-btn.primary {
+  background: #e8a317;
+  border-color: #e8a317;
+  color: #14110f;
+}
+
+.ctx-preview-box {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 11.5px;
+  color: #cfc9c0;
+  white-space: pre-wrap;
+  max-height: 140px;
+  overflow-y: auto;
+}
+
+@media (max-width: 680px) {
+  .ctx-grid { grid-template-columns: 1fr; }
+}
