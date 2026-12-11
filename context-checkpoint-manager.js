@@ -216,10 +216,11 @@ function atomicWriteMarkdown(targetPath, content) {
 }
 
 class CheckpointManager {
-  constructor({ fallbackDir, getVaultPath, llamaEngine = null } = {}) {
+  constructor({ fallbackDir, getVaultPath, llamaEngine = null, getLanWorker = null } = {}) {
     this.fallbackDir = fallbackDir || path.join(process.cwd(), 'checkpoints');
     this.getVaultPath = typeof getVaultPath === 'function' ? getVaultPath : () => null;
     this.llamaEngine = llamaEngine;
+    this.getLanWorker = typeof getLanWorker === 'function' ? getLanWorker : () => null;
     this.statePath = path.join(this.fallbackDir, 'checkpoints-state.json');
     this.state = this._loadState();
   }
@@ -309,6 +310,29 @@ class CheckpointManager {
       previous?.estado_atual ? `Estado anterior: ${String(previous.estado_atual).slice(0, 450)}` : '',
       `Conversa recente:\n${transcript}`
     ].filter(Boolean).join('\n\n');
+
+    // 0) Tenta primeiro o Celular 1 (Servidor Auxiliar na LAN) para poupar 100% da RAM/VRAM do PC
+    const worker = this.getLanWorker();
+    if (worker && typeof worker.runAuxiliaryChat === 'function' && worker.isEnabledFor('checkpoints')) {
+      try {
+        const lanRes = await worker.runAuxiliaryChat({
+          task: 'checkpoints',
+          temperature: 0.25,
+          maxTokens: 520,
+          timeoutMs: 11000,
+          messages: [
+            { role: 'system', content: sys },
+            { role: 'user', content: userMsg }
+          ]
+        });
+        if (lanRes && lanRes.content) {
+          const parsed = extractJsonObject(lanRes.content);
+          if (parsed && (parsed.estado_atual || parsed.memoria_principal)) {
+            return { ...parsed, _via: 'lan-phone' };
+          }
+        }
+      } catch (_) {}
+    }
 
     // Tenta motor nativo llama.cpp (via bridge local) ou Ollama
     const endpoints = [];

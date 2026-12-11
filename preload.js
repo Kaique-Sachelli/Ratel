@@ -352,5 +352,13 @@ contextBridge.exposeInMainWorld('ratelDesktop', {
   resourcesGetStatus: () => ipcRenderer.invoke('resources:get-status'),
   resourcesUpdateConfig: (patch) => ipcRenderer.invoke('resources:update-config', patch || {}),
   resourcesUnloadAll: (opts) => ipcRenderer.invoke('resources:unload-all', opts || {}),
-  resourcesAcquireGpu: (owner, opts) => ipcRenderer.invoke('resources:acquire-gpu', { owner, ...(opts || {}) })
+  resourcesAcquireGpu: (owner, opts) => ipcRenderer.invoke('resources:acquire-gpu', { owner, ...(opts || {}) }),
+
+  // Celulares Auxiliares na LAN (Opção 2)
+  lanWorkerGetState: () => ipcRenderer.invoke('lan-worker:get-state'),
+  lanWorkerUpdateConfig: (patch) => ipcRenderer.invoke('lan-worker:update-config', patch || {}),
+  lanWorkerTest: (customUrl) => ipcRenderer.invoke('lan-worker:test', customUrl || ''),
+  lanWorkerChat: (opts) => ipcRenderer.invoke('lan-worker:chat', opts || {}),
+  lanWorkerCompanionStart: (port) => ipcRenderer.invoke('lan-worker:companion-start', port || 4791),
+  lanWorkerCompanionStop: () => ipcRenderer.invoke('lan-worker:companion-stop')
 });

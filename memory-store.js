@@ -344,7 +344,7 @@ class MemoryStore {
   }
 }
 
-function registerMemory({ app, ipcMain, dialog, BrowserWindow, shell }) {
+function registerMemory({ app, ipcMain, dialog, BrowserWindow, shell, getLanWorker = null }) {
   const { ObsidianSync } = require('./obsidian-sync');
   let store, vault, timer;
   let queue = Promise.resolve();
@@ -386,7 +386,8 @@ function registerMemory({ app, ipcMain, dialog, BrowserWindow, shell }) {
         // Pega candidatos sem segurar a fila durante a chamada HTTP ao Ollama
         const candidates = get().getPendingAICandidates(4);
         for (const item of candidates) {
-          const res = await curateWithAI({ ...item, ollamaHost, model, timeoutMs: 8000 });
+          const lanWorker = typeof getLanWorker === 'function' ? getLanWorker() : null;
+          const res = await curateWithAI({ ...item, ollamaHost, model, timeoutMs: 8000, lanWorker });
           if (res.curatedBy !== 'ai') break;
           await enqueue(async () => {
             if (get().applyAICurationResult(item.id, res)) {

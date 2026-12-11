@@ -5,6 +5,8 @@
   const el = (id) => (typeof document !== 'undefined' ? document.getElementById(id) : null);
 
   let pollTimer = null;
+  let lastTermuxScript = '';
+  let companionRunning = false;
 
   function bandClass(band) {
     if (band === 'critical') return 'crit';
@@ -87,6 +89,58 @@
         el('ctx-cp-preview').textContent =
           'Nenhum checkpoint salvo ainda nesta conversa. Ao atingir 70–80% do contexto (ou clicando abaixo), o Ratel atualiza as 5 notas vivas no Obsidian automaticamente.';
       }
+    }
+
+    // 5) Celulares Auxiliares na LAN (Celular 1 IA + Celular 2 Monitor)
+    if (api?.lanWorkerGetState) {
+      try {
+        const w = await api.lanWorkerGetState();
+        if (w) {
+          lastTermuxScript = w.termuxScript || '';
+          companionRunning = Boolean(w.companion?.running);
+          if (el('ctx-lan-enabled')) el('ctx-lan-enabled').checked = Boolean(w.enabled);
+          if (el('ctx-lan-url') && document.activeElement !== el('ctx-lan-url')) el('ctx-lan-url').value = w.url || '';
+          if (el('ctx-lan-model') && document.activeElement !== el('ctx-lan-model')) el('ctx-lan-model').value = w.model || 'qwen2.5-1.5b';
+          if (el('ctx-lan-use-mem')) el('ctx-lan-use-mem').checked = w.useForMemories !== false;
+          if (el('ctx-lan-use-cp')) el('ctx-lan-use-cp').checked = w.useForCheckpoints !== false;
+          if (el('ctx-lan-use-dir')) el('ctx-lan-use-dir').checked = w.useForDirector !== false;
+
+          const badge = el('ctx-lan-badge');
+          if (badge) {
+            if (w.enabled && w.lastHealth?.online) {
+              badge.textContent = `Online · ${w.lastHealth.latencyMs}ms`;
+              badge.className = 'ctx-badge';
+            } else if (w.enabled) {
+              badge.textContent = 'Aguardando Celular 1';
+              badge.className = 'ctx-badge prep';
+            } else {
+              badge.textContent = 'Desativado';
+              badge.className = 'ctx-badge';
+            }
+          }
+
+          const compBtn = el('ctx-lan-companion-btn');
+          if (compBtn) {
+            compBtn.textContent = companionRunning ? '⏹ Desligar Monitor (Celular 2)' : '📺 Ligar Monitor (Celular 2)';
+          }
+
+          const stEl = el('ctx-lan-status');
+          if (stEl) {
+            const parts = [];
+            if (w.enabled && w.url) {
+              parts.push(
+                w.lastHealth?.online
+                  ? `Celular 1 online (${w.lastHealth.engine} · ${w.lastHealth.latencyMs}ms) · Processados fora do PC: ${w.stats?.checkpointsOffloaded || 0} checkpoints, ${w.stats?.memoriesOffloaded || 0} memórias, ${w.stats?.directorOffloaded || 0} diretor.`
+                  : `Celular 1 (${w.url}): ${w.lastHealth?.error || 'clique em Testar Conexão após subir o Termux.'}`
+              );
+            }
+            if (companionRunning && w.companion?.url) {
+              parts.push(`Monitor Celular 2 ativo — abra no navegador do celular: ${w.companion.url}`);
+            }
+            stEl.textContent = parts.join(' | ') || 'Configure o IP do Celular 1 ou ligue o Monitor Mobile para o Celular 2.';
+          }
+        }
+      } catch (_) {}
     }
   }
 
@@ -188,6 +242,73 @@
     el('ctx-open-obsidian-dir-btn')?.addEventListener('click', () => {
       const proj = typeof window.RatelGetCurrentProjectName === 'function' ? window.RatelGetCurrentProjectName() : 'Geral';
       api?.contextOpenDir?.(proj);
+    });
+
+    // Celulares Auxiliares na LAN
+    const collectLanPatch = () => ({
+      enabled: Boolean(el('ctx-lan-enabled')?.checked),
+      url: el('ctx-lan-url')?.value?.trim() || '',
+      model: el('ctx-lan-model')?.value?.trim() || 'qwen2.5-1.5b',
+      useForMemories: el('ctx-lan-use-mem')?.checked !== false,
+      useForCheckpoints: el('ctx-lan-use-cp')?.checked !== false,
+      useForDirector: el('ctx-lan-use-dir')?.checked !== false
+    });
+
+    ['ctx-lan-enabled', 'ctx-lan-use-mem', 'ctx-lan-use-cp', 'ctx-lan-use-dir'].forEach((id) => {
+      el(id)?.addEventListener('change', async () => {
+        await api?.lanWorkerUpdateConfig?.(collectLanPatch());
+        refreshPanel();
+      });
+    });
+
+    el('ctx-lan-save-test-btn')?.addEventListener('click', async () => {
+      const btn = el('ctx-lan-save-test-btn');
+      if (btn) { btn.disabled = true; btn.textContent = 'Testando…'; }
+      try {
+        const patch = collectLanPatch();
+        if (patch.url) patch.enabled = true;
+        await api?.lanWorkerUpdateConfig?.(patch);
+        const h = await api?.lanWorkerTest?.(patch.url);
+        if (typeof window.toast === 'function') {
+          window.toast(
+            h?.online
+              ? `📱 Celular 1 conectado (${h.engine} · ${h.latencyMs}ms)!`
+              : `Celular 1 offline: ${h?.error || 'verifique o IP e se o Termux está rodando.'}`
+          );
+        }
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '🔌 Salvar & Testar Celular 1'; }
+        refreshPanel();
+      }
+    });
+
+    el('ctx-lan-copy-termux-btn')?.addEventListener('click', async () => {
+      if (!lastTermuxScript && api?.lanWorkerGetState) {
+        const st = await api.lanWorkerGetState();
+        lastTermuxScript = st?.termuxScript || '';
+      }
+      if (lastTermuxScript && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(lastTermuxScript);
+        if (typeof window.toast === 'function') {
+          window.toast('📋 Script completo do Termux copiado! Cole no Celular 1 (Android) para subir o servidor auxiliar.');
+        }
+      }
+    });
+
+    el('ctx-lan-companion-btn')?.addEventListener('click', async () => {
+      if (companionRunning) {
+        await api?.lanWorkerCompanionStop?.();
+        if (typeof window.toast === 'function') window.toast('Monitor Mobile (Celular 2) desligado.');
+      } else {
+        const res = await api?.lanWorkerCompanionStart?.(4791);
+        if (res?.running && res.url) {
+          if (navigator.clipboard?.writeText) navigator.clipboard.writeText(res.url).catch(() => {});
+          if (typeof window.toast === 'function') {
+            window.toast(`📺 Monitor Mobile ativo! Link copiado: ${res.url}`);
+          }
+        }
+      }
+      refreshPanel();
     });
   }
 

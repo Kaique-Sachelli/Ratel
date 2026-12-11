@@ -1762,6 +1762,34 @@
               <button type="button" class="ctx-btn" id="ctx-open-obsidian-dir-btn">📂 Abrir pasta no Obsidian</button>
             </div>
           </div>
+
+          <div class="ctx-box full">
+            <h3>📱 Celulares Auxiliares na LAN (0 MB RAM no PC) <span class="ctx-badge" id="ctx-lan-badge">Desativado</span></h3>
+            <div class="ctx-sub">Use <strong>Celular 1 (Termux)</strong> para rodar checkpoints, curadoria do Obsidian e Chat Diretor fora da RAM do notebook — e <strong>Celular 2</strong> como painel de monitoramento ao vivo na mesa.</div>
+
+            <label class="ctx-switch">
+              <span><strong>Ativar Celular 1 como Servidor Auxiliar de IA</strong> (fallback automático no PC se estiver offline)</span>
+              <input type="checkbox" id="ctx-lan-enabled">
+            </label>
+
+            <div style="display:grid;grid-template-columns:1.5fr 1fr;gap:8px;margin-top:8px">
+              <input type="text" id="ctx-lan-url" class="ctx-select" placeholder="IP do Celular 1 (ex.: http://192.168.1.50:8080)">
+              <input type="text" id="ctx-lan-model" class="ctx-select" placeholder="Modelo (ex.: qwen2.5-1.5b)">
+            </div>
+
+            <div style="display:flex;flex-wrap:wrap;gap:12px;margin-top:8px;font-size:11.5px;color:#cfc9c0">
+              <label style="display:flex;align-items:center;gap:5px"><input type="checkbox" id="ctx-lan-use-mem" checked> Curadoria Obsidian</label>
+              <label style="display:flex;align-items:center;gap:5px"><input type="checkbox" id="ctx-lan-use-cp" checked> Checkpoints de Contexto</label>
+              <label style="display:flex;align-items:center;gap:5px"><input type="checkbox" id="ctx-lan-use-dir" checked> Chat Diretor (Img/Vídeo)</label>
+            </div>
+
+            <div class="ctx-actions">
+              <button type="button" class="ctx-btn primary" id="ctx-lan-save-test-btn">🔌 Salvar &amp; Testar Celular 1</button>
+              <button type="button" class="ctx-btn" id="ctx-lan-copy-termux-btn">📋 Copiar Script Termux</button>
+              <button type="button" class="ctx-btn" id="ctx-lan-companion-btn">📺 Ligar Monitor (Celular 2)</button>
+            </div>
+            <div class="ctx-sub" id="ctx-lan-status" style="margin-top:8px">Configure o IP do Celular 1 ou ligue o Monitor Mobile para o Celular 2.</div>
+          </div>
         </div>
       </div>
     </div>

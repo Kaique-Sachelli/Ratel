@@ -27,7 +27,7 @@ class ResourceManager {
   _defaultConfig() {
     return {
       idleUnloadMinutes: 3,
-      minFreeRamMb: 1400,
+      minFreeRamMb: 900,
       autoUnloadOnLowRam: true,
       exclusiveGpuSwitch: true
     };
@@ -170,9 +170,15 @@ class ResourceManager {
     if (this.monitorTimer) return;
     this.monitorTimer = setInterval(async () => {
       try {
+        // NUNCA descarregar enquanto o motor estiver gerando ou inicializando uma resposta!
+        if (this.llamaEngine?.isBusy?.()) {
+          this.lastActivityAt = Date.now();
+          return;
+        }
         const ram = this.getRamMetrics();
         const running = this.llamaEngine?.getRunningModels?.() || [];
-        const idleMs = Date.now() - this.lastActivityAt;
+        const latestActivity = Math.max(this.lastActivityAt, Number(this.llamaEngine?.lastUsedAt) || 0);
+        const idleMs = Date.now() - latestActivity;
         const maxIdleMs = Math.max(60000, (Number(this.config.idleUnloadMinutes) || 3) * 60 * 1000);
 
         if (running.length > 0 && idleMs >= maxIdleMs) {
@@ -181,7 +187,7 @@ class ResourceManager {
           this.config.autoUnloadOnLowRam &&
           running.length > 0 &&
           ram.pressure === 'critical' &&
-          idleMs >= 75000
+          idleMs >= 120000
         ) {
           await this.unloadModels({ reason: `RAM baixa (${ram.freeGb} GB livres)` });
         }

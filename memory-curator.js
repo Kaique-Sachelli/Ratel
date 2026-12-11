@@ -291,11 +291,46 @@ async function curateWithAI({
   existingGroups = [],
   ollamaHost = 'http://127.0.0.1:11434',
   model = 'qwen3.5:4b',
-  timeoutMs = 18000
+  timeoutMs = 18000,
+  lanWorker = null
 } = {}) {
   const base = evaluateMemoryDeterministically({ user, answer, chatTitle, existingGroups });
   if (!base.shouldSave) {
     return { ...base, curatedBy: 'filter' };
+  }
+
+  const groupsHint = existingGroups.length
+    ? `Grupos já existentes no cofre (REUTILIZE um deles se o assunto se encaixar, ou crie um novo grupo curto de 1-2 palavras se for um tema novo como "Comida", "Viagens", "Música"): ${existingGroups.join(', ')}`
+    : 'Crie um grupo curto de 1 a 2 palavras que represente o tema principal (ex.: "Comida", "Programação", "Hardware e PC", "Trabalho", "Estudos", "Finanças", "Saúde", "Preferências").';
+
+  const curMessages = [
+    {
+      role: 'system',
+      content:
+        'Você é o curador de memória de longo prazo do Ratel para o Obsidian. ' +
+        'Analise a troca abaixo e decida se vale salvar na memória permanente. ' +
+        'REJEITE (shouldSave: false) saudações, testes, agradecimentos, dúvidas genéricas descartáveis ou conversas sem valor futuro. ' +
+        'SALVE (shouldSave: true) preferências do usuário, fatos pessoais, projetos, decisões, receitas/gostos, metas, configurações do PC, aprendizados ou notas importantes. ' +
+        'Responda APENAS JSON válido: { "shouldSave": boolean, "reason": "motivo curto", "memoryName": "Título curto e claro de 3 a 6 palavras sem códigos nem emojis", "group": "Nome do Grupo Temático (1-2 palavras)", "summary": "Resumo objetivo em 1 a 3 frases do que importa lembrar" }.'
+    },
+    {
+      role: 'user',
+      content: `${groupsHint}\n\nTítulo da conversa: ${chatTitle || 'Sem título'}\nUsuário: ${String(user || '').slice(0, 700)}\nRatel: ${String(answer || '').slice(0, 700)}`
+    }
+  ];
+
+  let rawContent = '';
+  if (lanWorker && typeof lanWorker.runAuxiliaryChat === 'function' && lanWorker.isEnabledFor('memories')) {
+    try {
+      const lanRes = await lanWorker.runAuxiliaryChat({
+        task: 'memories',
+        messages: curMessages,
+        temperature: 0.2,
+        maxTokens: 260,
+        timeoutMs
+      });
+      if (lanRes && lanRes.content) rawContent = lanRes.content;
+    } catch (_) {}
   }
 
   const host = String(ollamaHost || 'http://127.0.0.1:11434').replace(/\/+$/, '');
@@ -303,41 +338,26 @@ async function curateWithAI({
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
 
   try {
-    const groupsHint = existingGroups.length
-      ? `Grupos já existentes no cofre (REUTILIZE um deles se o assunto se encaixar, ou crie um novo grupo curto de 1-2 palavras se for um tema novo como "Comida", "Viagens", "Música"): ${existingGroups.join(', ')}`
-      : 'Crie um grupo curto de 1 a 2 palavras que represente o tema principal (ex.: "Comida", "Programação", "Hardware e PC", "Trabalho", "Estudos", "Finanças", "Saúde", "Preferências").';
+    if (!rawContent) {
+      const res = await fetch(`${host}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: ctrl.signal,
+        body: JSON.stringify({
+          model: model || 'qwen3.5:4b',
+          stream: false,
+          format: 'json',
+          think: false,
+          options: { temperature: 0.2, num_predict: 260, num_ctx: 4096 },
+          messages: curMessages
+        })
+      });
 
-    const res = await fetch(`${host}/api/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: ctrl.signal,
-      body: JSON.stringify({
-        model: model || 'qwen3.5:4b',
-        stream: false,
-        format: 'json',
-        think: false,
-        options: { temperature: 0.2, num_predict: 260, num_ctx: 4096 },
-        messages: [
-          {
-            role: 'system',
-            content:
-              'Você é o curador de memória de longo prazo do Ratel para o Obsidian. ' +
-              'Analise a troca abaixo e decida se vale salvar na memória permanente. ' +
-              'REJEITE (shouldSave: false) saudações, testes, agradecimentos, dúvidas genéricas descartáveis ou conversas sem valor futuro. ' +
-              'SALVE (shouldSave: true) preferências do usuário, fatos pessoais, projetos, decisões, receitas/gostos, metas, configurações do PC, aprendizados ou notas importantes. ' +
-              'Responda APENAS JSON válido: { "shouldSave": boolean, "reason": "motivo curto", "memoryName": "Título curto e claro de 3 a 6 palavras sem códigos nem emojis", "group": "Nome do Grupo Temático (1-2 palavras)", "summary": "Resumo objetivo em 1 a 3 frases do que importa lembrar" }.'
-          },
-          {
-            role: 'user',
-            content: `${groupsHint}\n\nTítulo da conversa: ${chatTitle || 'Sem título'}\nUsuário: ${String(user || '').slice(0, 700)}\nRatel: ${String(answer || '').slice(0, 700)}`
-          }
-        ]
-      })
-    });
-
-    if (!res.ok) return { ...base, curatedBy: 'heuristic' };
-    const data = await res.json();
-    const parsed = extractJson(data?.message?.content || '');
+      if (!res.ok) return { ...base, curatedBy: 'heuristic' };
+      const data = await res.json();
+      rawContent = data?.message?.content || '';
+    }
+    const parsed = extractJson(rawContent);
     if (!parsed || typeof parsed.shouldSave !== 'boolean') {
       return { ...base, curatedBy: 'heuristic' };
     }

@@ -222,33 +222,52 @@
             'Reescreva a descrição visual unindo o prompt anterior com a modificação pedida (de forma clara e descritiva em português, removendo comandos de configuração como "muda para 9:16" ou "qualidade pro" do texto visual). ' +
             'Responda APENAS JSON válido: { "assistantReply": "resposta curta e amigável em português confirmando o que mudou", "updatedPrompt": "descrição visual completa atualizada", "shouldRegenerate": true }.';
 
-      const res = await fetch(`${host}/api/chat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: ctrl.signal,
-        body: JSON.stringify({
-          model: ollamaModel || 'qwen3.5:4b',
-          stream: false,
-          format: 'json',
-          think: false,
-          options: { temperature: 0.45, num_predict: 380, num_ctx: 4096 },
-          messages: [
-            { role: 'system', content: sysPrompt },
-            {
-              role: 'user',
-              content:
-                `Prompt atual: ${currentPrompt || '(vazio — primeira criação)'}\n` +
-                `Configuração atual: ${JSON.stringify(currentConfig)}\n` +
-                (recentChat ? `Histórico recente:\n${recentChat}\n` : '') +
-                `Novo pedido do usuário: ${instruction}`
-            }
-          ]
-        })
-      });
+      const directorMessages = [
+        { role: 'system', content: sysPrompt },
+        {
+          role: 'user',
+          content:
+            `Prompt atual: ${currentPrompt || '(vazio — primeira criação)'}\n` +
+            `Configuração atual: ${JSON.stringify(currentConfig)}\n` +
+            (recentChat ? `Histórico recente:\n${recentChat}\n` : '') +
+            `Novo pedido do usuário: ${instruction}`
+        }
+      ];
 
-      if (!res.ok) return base;
-      const data = await res.json();
-      const parsed = extractJson(data?.message?.content || '');
+      let rawJsonText = '';
+      if (typeof window !== 'undefined' && window.ratelDesktop?.lanWorkerChat) {
+        try {
+          const lanOut = await window.ratelDesktop.lanWorkerChat({
+            task: 'director',
+            messages: directorMessages,
+            temperature: 0.45,
+            maxTokens: 380,
+            timeoutMs: 9000
+          });
+          if (lanOut && lanOut.content) rawJsonText = lanOut.content;
+        } catch (_) {}
+      }
+
+      if (!rawJsonText) {
+        const res = await fetch(`${host}/api/chat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: ctrl.signal,
+          body: JSON.stringify({
+            model: ollamaModel || 'qwen3.5:4b',
+            stream: false,
+            format: 'json',
+            think: false,
+            options: { temperature: 0.45, num_predict: 380, num_ctx: 4096 },
+            messages: directorMessages
+          })
+        });
+
+        if (!res.ok) return base;
+        const data = await res.json();
+        rawJsonText = data?.message?.content || '';
+      }
+      const parsed = extractJson(rawJsonText);
       if (!parsed || typeof parsed.updatedPrompt !== 'string' || !parsed.updatedPrompt.trim()) {
         return base;
       }

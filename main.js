@@ -12,6 +12,7 @@ const { createMobileServer } = require('./content-studio-mobile');
 const { CyberLabStore } = require('./cyber-lab');
 const { CheckpointManager } = require('./context-checkpoint-manager');
 const { ResourceManager } = require('./resource-manager');
+const { LanWorkerManager } = require('./lan-worker-manager');
 const {
   buildWeightedStage1Prompt,
   runThreeStageImagePipeline,
@@ -1766,7 +1767,14 @@ require('./file-agent').registerFileAgent({
   productivity: productivityManager,
   getDefaultHost: () => (llamaEngine.isAvailable() ? llamaEngine.getBridgeHost() : DEFAULT_HOST)
 });
-const memoryManager = require('./memory-store').registerMemory({ app, ipcMain, BrowserWindow, dialog, shell });
+const memoryManager = require('./memory-store').registerMemory({
+  app,
+  ipcMain,
+  BrowserWindow,
+  dialog,
+  shell,
+  getLanWorker: () => getLanWorkerManager()
+});
 require('./file-converter').registerFileConverter({ app, ipcMain, BrowserWindow, dialog, shell });
 registerForgeModelManager({
   ipcMain,
@@ -3008,6 +3016,18 @@ ipcMain.handle('cyber-lab:open-models-dir', async () => {
 // Gerenciador Inteligente de Contexto, Checkpoints (Obsidian) & Recursos (RAM/VRAM)
 let checkpointManagerInstance = null;
 let resourceManagerInstance = null;
+let lanWorkerManagerInstance = null;
+
+function getLanWorkerManager() {
+  if (!lanWorkerManagerInstance) {
+    lanWorkerManagerInstance = new LanWorkerManager({
+      dataDir: path.join(app.getPath('userData'), 'lan-workers'),
+      getResourceStatus: () => getResourceManager().getStatus(),
+      onUnloadRequest: () => getResourceManager().unloadModels({ reason: 'Liberação remota via Celular 2 (Monitor Mobile)' })
+    });
+  }
+  return lanWorkerManagerInstance;
+}
 
 function getCheckpointManager() {
   if (!checkpointManagerInstance) {
@@ -3021,7 +3041,8 @@ function getCheckpointManager() {
           return null;
         }
       },
-      llamaEngine
+      llamaEngine,
+      getLanWorker: () => getLanWorkerManager()
     });
   }
   return checkpointManagerInstance;
@@ -3062,6 +3083,20 @@ ipcMain.handle('resources:acquire-gpu', async (_e, payload) => {
   const owner = payload?.owner || 'llm';
   return getResourceManager().acquireGpuFor(owner, payload || {});
 });
+
+// Celulares Auxiliares na LAN (Opção 2: Celular 1 IA Auxiliar + Celular 2 Monitor Mobile)
+ipcMain.handle('lan-worker:get-state', () => getLanWorkerManager().getState());
+ipcMain.handle('lan-worker:update-config', (_e, patch) => getLanWorkerManager().updateConfig(patch || {}));
+ipcMain.handle('lan-worker:test', async (_e, customUrl) => getLanWorkerManager().testConnection(customUrl));
+ipcMain.handle('lan-worker:chat', async (_e, opts) => getLanWorkerManager().runAuxiliaryChat(opts || {}));
+ipcMain.handle('lan-worker:companion-start', async (_e, port) => {
+  try {
+    return await getLanWorkerManager().startCompanionServer(port || 4791);
+  } catch (err) {
+    return { running: false, error: err?.message || 'Erro ao iniciar Monitor Mobile.' };
+  }
+});
+ipcMain.handle('lan-worker:companion-stop', async () => getLanWorkerManager().stopCompanionServer());
 const desktopNotifier = createDesktopNotifier({
   app,
   BrowserWindow,

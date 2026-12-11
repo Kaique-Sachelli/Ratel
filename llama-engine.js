@@ -24,6 +24,11 @@ class LlamaEngine {
     this.bridgePort = BRIDGE_DEFAULT_PORT;
     this.lastUsedAt = 0;
     this.idleTimer = null;
+    this.activeRequests = 0;
+  }
+
+  isBusy() {
+    return this.activeRequests > 0 || Boolean(this.startingPromise);
   }
 
   /**
@@ -339,6 +344,7 @@ class LlamaEngine {
       }
     } catch (_) {}
 
+    const useMmproj = Boolean(withVision && modelInfo.mmprojPath && fs.existsSync(modelInfo.mmprojPath));
     const args = [
       '-m',
       modelInfo.modelPath,
@@ -347,16 +353,21 @@ class LlamaEngine {
       '--port',
       String(this.serverPort),
       '-c',
-      '16384',
+      useMmproj ? '8192' : '12288',
       '-ngl',
       '99',
+      '-fa',
+      'on',
+      '-ctk',
+      'q8_0',
+      '-ctv',
+      'q8_0',
       '--no-warmup',
       '--jinja'
     ];
 
-    const useMmproj = Boolean(withVision && modelInfo.mmprojPath && fs.existsSync(modelInfo.mmprojPath));
     if (useMmproj) {
-      args.push('--mmproj', modelInfo.mmprojPath);
+      args.push('--mmproj', modelInfo.mmprojPath, '--no-mmproj-offload');
     }
 
     const pathDirs = [bin.cudaDir, bin.vulkanDir, bin.baseDir, process.env.PATH || ''].filter(Boolean);
@@ -408,6 +419,10 @@ class LlamaEngine {
     if (this.idleTimer) clearTimeout(this.idleTimer);
     const timeoutMs = Math.max(60 * 1000, Number(this.idleTimeoutMs) || (3 * 60 * 1000));
     this.idleTimer = setTimeout(() => {
+      if (this.isBusy()) {
+        this.touchIdleTimer();
+        return;
+      }
       this.unload().catch(() => {});
     }, timeoutMs);
     if (typeof this.idleTimer.unref === 'function') {
@@ -517,101 +532,123 @@ class LlamaEngine {
    * Executa chat em streaming diretamente no llama-server.exe
    */
   async streamChat({ model, messages, think = false, temperature, numPredict, signal, onChunk, onDone }) {
-    const hasImages = Array.isArray(messages) && messages.some((m) => Array.isArray(m.images) && m.images.length);
-    await this.ensureRunning(model, { withVision: hasImages });
-    this.touchIdleTimer();
+    this.activeRequests++;
+    try {
+      const hasImages = Array.isArray(messages) && messages.some((m) => Array.isArray(m.images) && m.images.length);
+      await this.ensureRunning(model, { withVision: hasImages });
+      this.touchIdleTimer();
 
-    const openAiMessages = this.convertMessagesToOpenAI(messages);
-    const body = {
-      model: model || this.activeModel || 'qwen3.5:4b',
-      messages: openAiMessages,
-      stream: true,
-      stream_options: { include_usage: true },
-      max_tokens: typeof numPredict === 'number' && numPredict > 0 ? Math.floor(numPredict) : -1,
-      chat_template_kwargs: {
-        enable_thinking: Boolean(think)
+      const openAiMessages = this.convertMessagesToOpenAI(messages);
+      const body = {
+        model: model || this.activeModel || 'qwen3.5:4b',
+        messages: openAiMessages,
+        stream: true,
+        stream_options: { include_usage: true },
+        max_tokens: typeof numPredict === 'number' && numPredict > 0 ? Math.floor(numPredict) : -1,
+        chat_template_kwargs: {
+          enable_thinking: Boolean(think)
+        }
+      };
+
+      if (typeof temperature === 'number') {
+        body.temperature = temperature;
       }
-    };
 
-    if (typeof temperature === 'number') {
-      body.temperature = temperature;
-    }
+      const postToLlama = async (payload) =>
+        fetch(`http://127.0.0.1:${this.serverPort}/v1/chat/completions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+          signal
+        });
 
-    let res = await fetch(`http://127.0.0.1:${this.serverPort}/v1/chat/completions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal
-    });
+      let res;
+      try {
+        res = await postToLlama(body);
+      } catch (err) {
+        if (err && err.name === 'AbortError') throw err;
+        // Recuperação automática se o socket fechou ou o servidor reiniciou
+        await this.unload();
+        await this.ensureRunning(model, { withVision: hasImages });
+        this.touchIdleTimer();
+        try {
+          res = await postToLlama(body);
+        } catch (retryErr) {
+          if (!hasImages || (retryErr && retryErr.name === 'AbortError')) throw retryErr;
+          const textOnly = messages.map(({ images, ...rest }) => rest);
+          await this.unload();
+          await this.ensureRunning(model, { withVision: false });
+          res = await postToLlama({ ...body, messages: this.convertMessagesToOpenAI(textOnly) });
+        }
+      }
 
-    // Se falhar com imagem caso o servidor tenha subido sem mmproj, envia apenas o texto (OCR + metadados)
-    if (!res.ok && hasImages) {
-      const textOnly = messages.map(({ images, ...rest }) => rest);
-      res = await fetch(`http://127.0.0.1:${this.serverPort}/v1/chat/completions`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      // Se falhar com imagem caso o servidor tenha subido sem mmproj, envia apenas o texto (OCR + metadados)
+      if (!res.ok && hasImages) {
+        const textOnly = messages.map(({ images, ...rest }) => rest);
+        res = await postToLlama({
           ...body,
           messages: this.convertMessagesToOpenAI(textOnly)
-        }),
-        signal
-      });
-    }
-
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      const error = new Error(errText || `HTTP ${res.status}`);
-      error.status = res.status;
-      throw error;
-    }
-
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder('utf-8');
-    let buffer = '';
-    let promptTokens = 0;
-    let completionTokens = 0;
-    let finishReason = '';
-
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split(/\r?\n/);
-      buffer = lines.pop() || '';
-
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed || !trimmed.startsWith('data:')) continue;
-        const payloadStr = trimmed.slice(5).trim();
-        if (payloadStr === '[DONE]') continue;
-
-        try {
-          const parsed = JSON.parse(payloadStr);
-          if (parsed.usage) {
-            if (typeof parsed.usage.prompt_tokens === 'number') promptTokens = parsed.usage.prompt_tokens;
-            if (typeof parsed.usage.completion_tokens === 'number') completionTokens = parsed.usage.completion_tokens;
-          }
-          const choice = Array.isArray(parsed.choices) ? parsed.choices[0] : null;
-          if (choice && typeof choice.finish_reason === 'string' && choice.finish_reason) {
-            finishReason = choice.finish_reason;
-          }
-          const delta = (choice && choice.delta) || {};
-          const content = typeof delta.content === 'string' ? delta.content : '';
-          const thinking = typeof delta.reasoning_content === 'string' ? delta.reasoning_content : '';
-          if ((content || thinking) && typeof onChunk === 'function') {
-            onChunk({ content, thinking });
-          }
-        } catch (_) {}
+        });
       }
-    }
 
-    if (typeof onDone === 'function') {
-      onDone({
-        promptTokens,
-        completionTokens,
-        totalTokens: promptTokens + completionTokens,
-        doneReason: finishReason || 'stop'
-      });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        const error = new Error(errText || `HTTP ${res.status}`);
+        error.status = res.status;
+        throw error;
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let buffer = '';
+      let promptTokens = 0;
+      let completionTokens = 0;
+      let finishReason = '';
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() || '';
+
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed || !trimmed.startsWith('data:')) continue;
+          const payloadStr = trimmed.slice(5).trim();
+          if (payloadStr === '[DONE]') continue;
+
+          try {
+            const parsed = JSON.parse(payloadStr);
+            if (parsed.usage) {
+              if (typeof parsed.usage.prompt_tokens === 'number') promptTokens = parsed.usage.prompt_tokens;
+              if (typeof parsed.usage.completion_tokens === 'number') completionTokens = parsed.usage.completion_tokens;
+            }
+            const choice = Array.isArray(parsed.choices) ? parsed.choices[0] : null;
+            if (choice && typeof choice.finish_reason === 'string' && choice.finish_reason) {
+              finishReason = choice.finish_reason;
+            }
+            const delta = (choice && choice.delta) || {};
+            const content = typeof delta.content === 'string' ? delta.content : '';
+            const thinking = typeof delta.reasoning_content === 'string' ? delta.reasoning_content : '';
+            if ((content || thinking) && typeof onChunk === 'function') {
+              onChunk({ content, thinking });
+            }
+          } catch (_) {}
+        }
+      }
+
+      if (typeof onDone === 'function') {
+        onDone({
+          promptTokens,
+          completionTokens,
+          totalTokens: promptTokens + completionTokens,
+          doneReason: finishReason || 'stop'
+        });
+      }
+    } finally {
+      this.activeRequests = Math.max(0, this.activeRequests - 1);
+      this.touchIdleTimer();
     }
   }
 
@@ -647,7 +684,8 @@ class LlamaEngine {
       return;
     }
 
-    await this.ensureRunning(model);
+    const hasImages = Array.isArray(messages) && messages.some((m) => Array.isArray(m.images) && m.images.length);
+    await this.ensureRunning(model, { withVision: hasImages });
     this.touchIdleTimer();
 
     if (stream) {
@@ -694,40 +732,71 @@ class LlamaEngine {
     }
 
     // Modo não-streaming (ex.: Agente de Arquivos com `tools`)
-    const openAiBody = {
-      model: model || this.activeModel || 'qwen3.5:4b',
-      messages: this.convertMessagesToOpenAI(messages),
-      stream: false,
-      chat_template_kwargs: {
-        enable_thinking: Boolean(think)
-      }
-    };
-
-    if (Array.isArray(tools) && tools.length) {
-      openAiBody.tools = tools;
-    }
-    if (format === 'json') {
-      openAiBody.response_format = { type: 'json_object' };
-    } else if (format && typeof format === 'object') {
-      openAiBody.response_format = {
-        type: 'json_schema',
-        json_schema: { name: 'output', strict: true, schema: format }
+    this.activeRequests++;
+    let upstream;
+    try {
+      const openAiBody = {
+        model: model || this.activeModel || 'qwen3.5:4b',
+        messages: this.convertMessagesToOpenAI(messages),
+        stream: false,
+        chat_template_kwargs: {
+          enable_thinking: Boolean(think)
+        }
       };
-    }
-    if (typeof options.temperature === 'number') {
-      openAiBody.temperature = options.temperature;
-    }
-    if (typeof options.num_predict === 'number') {
-      openAiBody.max_tokens = options.num_predict <= 0 ? -1 : options.num_predict;
-    } else {
-      openAiBody.max_tokens = -1;
-    }
 
-    const upstream = await fetch(`http://127.0.0.1:${this.serverPort}/v1/chat/completions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(openAiBody)
-    });
+      if (Array.isArray(tools) && tools.length) {
+        openAiBody.tools = tools;
+      }
+      if (format === 'json') {
+        openAiBody.response_format = { type: 'json_object' };
+      } else if (format && typeof format === 'object') {
+        openAiBody.response_format = {
+          type: 'json_schema',
+          json_schema: { name: 'output', strict: true, schema: format }
+        };
+      }
+      if (typeof options.temperature === 'number') {
+        openAiBody.temperature = options.temperature;
+      }
+      if (typeof options.num_predict === 'number') {
+        openAiBody.max_tokens = options.num_predict <= 0 ? -1 : options.num_predict;
+      } else {
+        openAiBody.max_tokens = -1;
+      }
+
+      const sendReq = async (payload) =>
+        fetch(`http://127.0.0.1:${this.serverPort}/v1/chat/completions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+
+      try {
+        upstream = await sendReq(openAiBody);
+      } catch (err) {
+        // Recuperação automática caso o llama-server tenha sido reiniciado ou perdido o socket
+        await this.unload();
+        await this.ensureRunning(model, { withVision: hasImages });
+        this.touchIdleTimer();
+        try {
+          upstream = await sendReq(openAiBody);
+        } catch (retryErr) {
+          if (!hasImages) throw retryErr;
+          const textOnly = messages.map(({ images, ...rest }) => rest);
+          await this.unload();
+          await this.ensureRunning(model, { withVision: false });
+          upstream = await sendReq({ ...openAiBody, messages: this.convertMessagesToOpenAI(textOnly) });
+        }
+      }
+
+      if (!upstream.ok && hasImages) {
+        const textOnly = messages.map(({ images, ...rest }) => rest);
+        upstream = await sendReq({ ...openAiBody, messages: this.convertMessagesToOpenAI(textOnly) });
+      }
+    } finally {
+      this.activeRequests = Math.max(0, this.activeRequests - 1);
+      this.touchIdleTimer();
+    }
 
     if (!upstream.ok) {
       const errTxt = await upstream.text().catch(() => '');
