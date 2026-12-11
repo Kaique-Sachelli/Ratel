@@ -13,6 +13,7 @@ const { CyberLabStore } = require('./cyber-lab');
 const { CheckpointManager } = require('./context-checkpoint-manager');
 const { ResourceManager } = require('./resource-manager');
 const { LanWorkerManager } = require('./lan-worker-manager');
+const { UsbBridgeManager } = require('./usb-bridge');
 const {
   buildWeightedStage1Prompt,
   runThreeStageImagePipeline,
@@ -3097,6 +3098,35 @@ ipcMain.handle('lan-worker:companion-start', async (_e, port) => {
   }
 });
 ipcMain.handle('lan-worker:companion-stop', async () => getLanWorkerManager().stopCompanionServer());
+
+// Ponte USB Automática (ADB forward/reverse + instalação 1-clique do APK Ratel Node)
+let usbBridgeInstance = null;
+function getUsbBridgeManager() {
+  if (!usbBridgeInstance) {
+    usbBridgeInstance = new UsbBridgeManager({
+      rootDir: __dirname,
+      dataDir: path.join(app.getPath('userData'), 'usb-bridge'),
+      getLanWorker: () => getLanWorkerManager()
+    });
+  }
+  return usbBridgeInstance;
+}
+
+ipcMain.handle('usb-bridge:list-devices', async () => getUsbBridgeManager().listDevices());
+ipcMain.handle('usb-bridge:bind-role', async (_e, { serial, role } = {}) => {
+  try {
+    return await getUsbBridgeManager().bindDeviceRole(serial, role);
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Erro ao vincular celular via USB.' };
+  }
+});
+ipcMain.handle('usb-bridge:install-apk', async (_e, serial) => {
+  try {
+    return await getUsbBridgeManager().installNodeApk(serial);
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Erro ao instalar APK Ratel Node.' };
+  }
+});
 const desktopNotifier = createDesktopNotifier({
   app,
   BrowserWindow,

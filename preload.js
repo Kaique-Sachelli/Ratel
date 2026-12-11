@@ -360,5 +360,10 @@ contextBridge.exposeInMainWorld('ratelDesktop', {
   lanWorkerTest: (customUrl) => ipcRenderer.invoke('lan-worker:test', customUrl || ''),
   lanWorkerChat: (opts) => ipcRenderer.invoke('lan-worker:chat', opts || {}),
   lanWorkerCompanionStart: (port) => ipcRenderer.invoke('lan-worker:companion-start', port || 4791),
-  lanWorkerCompanionStop: () => ipcRenderer.invoke('lan-worker:companion-stop')
+  lanWorkerCompanionStop: () => ipcRenderer.invoke('lan-worker:companion-stop'),
+
+  // Ponte USB Automática (ADB + Ratel Node APK)
+  usbBridgeListDevices: () => ipcRenderer.invoke('usb-bridge:list-devices'),
+  usbBridgeBindRole: (serial, role) => ipcRenderer.invoke('usb-bridge:bind-role', { serial, role }),
+  usbBridgeInstallApk: (serial) => ipcRenderer.invoke('usb-bridge:install-apk', serial)
 });

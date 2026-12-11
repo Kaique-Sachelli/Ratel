@@ -7,6 +7,132 @@
   let pollTimer = null;
   let lastTermuxScript = '';
   let companionRunning = false;
+  let scanningUsb = false;
+
+  async function refreshUsbDevices() {
+    if (!api?.usbBridgeListDevices || scanningUsb) return;
+    scanningUsb = true;
+    const listEl = el('ctx-usb-devices-list');
+    const badgeEl = el('ctx-usb-badge');
+    const apkEl = el('ctx-usb-apk-status');
+    try {
+      const data = await api.usbBridgeListDevices();
+      if (apkEl) {
+        apkEl.textContent = data?.apkAvailable ? '✅ Ratel Node APK pronto para instalar' : '⚠️ APK ainda não compilado';
+      }
+      if (!data || !data.adbAvailable) {
+        if (badgeEl) { badgeEl.textContent = 'ADB indisponível'; badgeEl.className = 'ctx-badge warn'; }
+        if (listEl) listEl.innerHTML = `<div class="ctx-sub">${data?.adbError || 'ADB não encontrado no sistema.'}</div>`;
+        return;
+      }
+
+      const devs = Array.isArray(data.devices) ? data.devices : [];
+      if (badgeEl) {
+        badgeEl.textContent = devs.length ? `${devs.length} celular(es) USB` : 'Nenhum no USB';
+        badgeEl.className = devs.length ? 'ctx-badge' : 'ctx-badge prep';
+      }
+
+      if (!listEl) return;
+      if (!devs.length) {
+        listEl.innerHTML = '<div class="ctx-sub">Nenhum celular Android detectado no USB. Conecte o cabo e ative <strong>Depuração USB</strong> nas Opções do desenvolvedor.</div>';
+        return;
+      }
+
+      listEl.innerHTML = '';
+      for (const d of devs) {
+        const card = document.createElement('div');
+        card.style.cssText = 'padding:10px 12px;border-radius:10px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.1);display:flex;flex-direction:column;gap:7px';
+
+        const roleLabel = d.assignedRole === 'ai'
+          ? '🧠 IA Auxiliar (USB :18080)'
+          : d.assignedRole === 'monitor'
+            ? '📺 Monitor Ratel (USB :4791)'
+            : 'Sem função atribuída';
+
+        const metaBits = [
+          d.authorized ? '🟢 Autorizado' : `🟡 ${d.state} (aceite na tela do celular)`,
+          d.batteryPct !== null ? `🔋 ${d.batteryPct}%` : '',
+          d.ramTotalGb ? `💾 ${d.ramAvailGb ?? '?'} / ${d.ramTotalGb} GB RAM` : '',
+          d.appInstalled ? '✅ Ratel Node instalado' : '📦 App não instalado'
+        ].filter(Boolean).join(' · ');
+
+        const head = document.createElement('div');
+        head.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap';
+        head.innerHTML = `<strong style="font-size:12.5px;color:#fff">📱 ${d.model} <small style="color:#9e97a8">(${d.serial})</small></strong><span class="ctx-badge">${roleLabel}</span>`;
+
+        const sub = document.createElement('div');
+        sub.className = 'ctx-sub';
+        sub.textContent = metaBits;
+
+        const acts = document.createElement('div');
+        acts.className = 'ctx-actions';
+        acts.style.marginTop = '2px';
+
+        if (d.authorized) {
+          if (data.apkAvailable) {
+            const instBtn = document.createElement('button');
+            instBtn.type = 'button';
+            instBtn.className = 'ctx-btn';
+            instBtn.textContent = d.appInstalled ? '🔄 Atualizar Ratel Node APK' : '📲 Instalar Ratel Node APK';
+            instBtn.onclick = async () => {
+              instBtn.disabled = true;
+              instBtn.textContent = 'Instalando…';
+              const res = await api.usbBridgeInstallApk(d.serial);
+              if (typeof window.toast === 'function') {
+                window.toast(res?.ok ? `✅ Ratel Node instalado em ${d.model}!` : `Erro: ${res?.error || 'falha ao instalar'}`);
+              }
+              await refreshUsbDevices();
+            };
+            acts.appendChild(instBtn);
+          }
+
+          const aiBtn = document.createElement('button');
+          aiBtn.type = 'button';
+          aiBtn.className = d.assignedRole === 'ai' ? 'ctx-btn primary' : 'ctx-btn';
+          aiBtn.textContent = '🧠 Usar como IA Auxiliar (USB)';
+          aiBtn.onclick = async () => {
+            const res = await api.usbBridgeBindRole(d.serial, 'ai');
+            if (typeof window.toast === 'function') {
+              window.toast(res?.ok ? `🧠 ${d.model} conectado via USB em ${res.usbEndpoint}!` : `Erro: ${res?.error}`);
+            }
+            refreshPanel();
+          };
+
+          const monBtn = document.createElement('button');
+          monBtn.type = 'button';
+          monBtn.className = d.assignedRole === 'monitor' ? 'ctx-btn primary' : 'ctx-btn';
+          monBtn.textContent = '📺 Usar como Monitor (USB)';
+          monBtn.onclick = async () => {
+            const res = await api.usbBridgeBindRole(d.serial, 'monitor');
+            if (typeof window.toast === 'function') {
+              window.toast(res?.ok ? `📺 Monitor Ratel aberto em ${d.model} direto pelo cabo USB!` : `Erro: ${res?.error}`);
+            }
+            refreshPanel();
+          };
+
+          acts.append(aiBtn, monBtn);
+
+          if (d.assignedRole) {
+            const clrBtn = document.createElement('button');
+            clrBtn.type = 'button';
+            clrBtn.className = 'ctx-btn';
+            clrBtn.textContent = '✕ Desvincular';
+            clrBtn.onclick = async () => {
+              await api.usbBridgeBindRole(d.serial, 'none');
+              refreshPanel();
+            };
+            acts.appendChild(clrBtn);
+          }
+        }
+
+        card.append(head, sub, acts);
+        listEl.appendChild(card);
+      }
+    } catch (_) {
+    } finally {
+      scanningUsb = false;
+    }
+  }
 
   function bandClass(band) {
     if (band === 'critical') return 'crit';
@@ -149,6 +275,7 @@
     if (!modal) return;
     modal.hidden = false;
     refreshPanel();
+    refreshUsbDevices();
     if (pollTimer) clearInterval(pollTimer);
     pollTimer = setInterval(refreshPanel, 3000);
   }
@@ -243,6 +370,8 @@
       const proj = typeof window.RatelGetCurrentProjectName === 'function' ? window.RatelGetCurrentProjectName() : 'Geral';
       api?.contextOpenDir?.(proj);
     });
+
+    el('ctx-usb-scan-btn')?.addEventListener('click', () => refreshUsbDevices());
 
     // Celulares Auxiliares na LAN
     const collectLanPatch = () => ({
