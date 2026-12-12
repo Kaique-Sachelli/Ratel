@@ -141,3 +141,28 @@ test('UI & Isolation: Version Picker modal, Cyber Lab workspace, IPC wiring and 
   assert.match(preloadJs, /cyberLabBuildContext:/);
   assert.match(preloadJs, /cyberLabOpenModelsDir:/);
 });
+
+test('LlamaEngine computeSafeLaunchProfile protects 4GB VRAM across 4B, 7B and 8B GGUF models', () => {
+  const { computeSafeLaunchProfile } = require('../llama-engine.js');
+  const GB = 1024 ** 3;
+
+  const p4b = computeSafeLaunchProfile(2.47 * GB, { withVision: false });
+  assert.equal(p4b.gpuLayers, 99);
+  assert.equal(p4b.ctxSize, 12288);
+
+  const p4bVis = computeSafeLaunchProfile(2.47 * GB, { withVision: true });
+  assert.equal(p4bVis.gpuLayers, 99);
+  assert.equal(p4bVis.ctxSize, 8192);
+
+  const p7bQ3 = computeSafeLaunchProfile(3.6 * GB);
+  assert.equal(p7bQ3.gpuLayers, 26);
+  assert.equal(p7bQ3.mode, 'hybrid');
+
+  const p7bQ4 = computeSafeLaunchProfile(4.8 * GB);
+  assert.equal(p7bQ4.gpuLayers, 20);
+  assert.equal(p7bQ4.ctxSize, 4096);
+  assert.equal(p7bQ4.mode, 'hybrid');
+
+  const pBig = computeSafeLaunchProfile(6.2 * GB);
+  assert.equal(pBig.gpuLayers, 14);
+});

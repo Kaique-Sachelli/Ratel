@@ -10,6 +10,53 @@ const LLAMA_SERVER_PORT = 11435;
 const BRIDGE_DEFAULT_PORT = 11436;
 const OLLAMA_COMPAT_PORT = 11434;
 
+/**
+ * Calcula automaticamente o número seguro de camadas na GPU (-ngl) e janela (-c)
+ * para evitar CUDA Out of Memory em GPUs de 4 GB VRAM (como a RTX 2050),
+ * permitindo rodar modelos 3B–4B 100% na GPU e modelos 7B–8B em modo híbrido GPU+RAM.
+ */
+function computeSafeLaunchProfile(modelSizeBytes, { withVision = false } = {}) {
+  const sizeGb = (Number(modelSizeBytes) || 0) / (1024 ** 3);
+  if (sizeGb <= 0 || sizeGb <= 3.15) {
+    return {
+      sizeGb: Number(sizeGb.toFixed(2)),
+      gpuLayers: 99,
+      ctxSize: withVision ? 8192 : 12288,
+      startupTimeoutMs: 40000,
+      mode: 'full-gpu',
+      label: '100% GPU (-ngl 99)'
+    };
+  }
+  if (sizeGb <= 4.15) {
+    return {
+      sizeGb: Number(sizeGb.toFixed(2)),
+      gpuLayers: 26,
+      ctxSize: 6144,
+      startupTimeoutMs: 60000,
+      mode: 'hybrid',
+      label: 'Híbrido GPU+RAM (-ngl 26 · 7B compacto)'
+    };
+  }
+  if (sizeGb <= 5.65) {
+    return {
+      sizeGb: Number(sizeGb.toFixed(2)),
+      gpuLayers: 20,
+      ctxSize: 4096,
+      startupTimeoutMs: 70000,
+      mode: 'hybrid',
+      label: 'Híbrido GPU+RAM (-ngl 20 · seguro p/ 4 GB VRAM)'
+    };
+  }
+  return {
+    sizeGb: Number(sizeGb.toFixed(2)),
+    gpuLayers: 14,
+    ctxSize: 4096,
+    startupTimeoutMs: 80000,
+    mode: 'hybrid-ram',
+    label: 'Híbrido conservador (-ngl 14 · alto uso de RAM)'
+  };
+}
+
 class LlamaEngine {
   constructor({ rootDir = __dirname } = {}) {
     this.rootDir = rootDir;
@@ -32,21 +79,31 @@ class LlamaEngine {
   }
 
   /**
-   * Localiza o binário llama-server.exe embutido no Ratel (engine/llama)
-   * ou usa como fallback a pasta local do sistema caso exista.
+   * Localiza o binário llama-server (Windows .exe ou Linux/macOS nativo) embutido em engine/llama
+   * ou instalado no sistema.
    */
   findBinary() {
-    const candidates = [
-      path.join(this.rootDir, 'engine', 'llama', 'llama-server.exe'),
-      path.join(
-        process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'),
-        'Programs',
-        'Ollama',
-        'lib',
-        'ollama',
-        'llama-server.exe'
-      )
-    ];
+    const isWin = process.platform === 'win32';
+    const binName = isWin ? 'llama-server.exe' : 'llama-server';
+    const candidates = isWin
+      ? [
+          path.join(this.rootDir, 'engine', 'llama', binName),
+          path.join(
+            process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'),
+            'Programs',
+            'Ollama',
+            'lib',
+            'ollama',
+            binName
+          )
+        ]
+      : [
+          path.join(this.rootDir, 'engine', 'llama', binName),
+          path.join(os.homedir(), '.local', 'bin', binName),
+          path.join(os.homedir(), 'llama.cpp', 'build', 'bin', binName),
+          '/usr/local/bin/llama-server',
+          '/usr/bin/llama-server'
+        ];
 
     for (const binPath of candidates) {
       try {
@@ -315,10 +372,10 @@ class LlamaEngine {
     return this.startingPromise;
   }
 
-  async _spawnServer(modelInfo, { withVision = true } = {}) {
+  async _spawnServer(modelInfo, { withVision = true, overrideGpuLayers = null, overrideCtxSize = null } = {}) {
     const bin = this.findBinary();
     if (!bin.found) {
-      throw new Error('Executável llama-server.exe não encontrado em engine/llama.');
+      throw new Error('Executável llama-server não encontrado em engine/llama (nem no PATH do sistema).');
     }
 
     // Se o Ollama externo estiver aberto na porta 11434 segurando VRAM da placa de vídeo,
@@ -345,6 +402,10 @@ class LlamaEngine {
     } catch (_) {}
 
     const useMmproj = Boolean(withVision && modelInfo.mmprojPath && fs.existsSync(modelInfo.mmprojPath));
+    const profile = computeSafeLaunchProfile(modelInfo.modelSize || modelInfo.size, { withVision: useMmproj });
+    const gpuLayers = typeof overrideGpuLayers === 'number' ? overrideGpuLayers : profile.gpuLayers;
+    const ctxSize = typeof overrideCtxSize === 'number' ? overrideCtxSize : profile.ctxSize;
+
     const args = [
       '-m',
       modelInfo.modelPath,
@@ -353,9 +414,9 @@ class LlamaEngine {
       '--port',
       String(this.serverPort),
       '-c',
-      useMmproj ? '8192' : '12288',
+      String(ctxSize),
       '-ngl',
-      '99',
+      String(gpuLayers),
       '-fa',
       'on',
       '-ctk',
@@ -385,6 +446,7 @@ class LlamaEngine {
     this.activeModel = modelInfo.name;
     this.activeModelInfo = modelInfo;
     this.activeWithVision = useMmproj;
+    this.activeProfile = { ...profile, gpuLayers, ctxSize };
 
     child.on('exit', () => {
       if (this.serverProc === child) {
@@ -392,15 +454,26 @@ class LlamaEngine {
         this.activeModel = null;
         this.activeModelInfo = null;
         this.activeWithVision = false;
+        this.activeProfile = null;
       }
     });
 
     const startMs = Date.now();
-    while (Date.now() - startMs < 35000) {
+    const maxWaitMs = profile.startupTimeoutMs || 45000;
+    while (Date.now() - startMs < maxWaitMs) {
       if (child.exitCode !== null) {
-        // Se falhou ao subir com --mmproj por falta de VRAM, tenta novamente sem --mmproj
+        // 1) Se falhou ao subir com --mmproj por falta de VRAM, tenta novamente sem --mmproj
         if (withVision && modelInfo.mmprojPath) {
-          return this._spawnServer(modelInfo, { withVision: false });
+          return this._spawnServer(modelInfo, { withVision: false, overrideGpuLayers: gpuLayers, overrideCtxSize: ctxSize });
+        }
+        // 2) Fallback automático contra CUDA OOM: reduz camadas na GPU e contexto
+        if (gpuLayers > 10) {
+          const saferNgl = gpuLayers >= 90 ? 22 : Math.max(8, Math.floor(gpuLayers * 0.6));
+          return this._spawnServer(modelInfo, {
+            withVision: false,
+            overrideGpuLayers: saferNgl,
+            overrideCtxSize: Math.min(4096, ctxSize)
+          });
         }
         throw new Error(`llama-server encerrou inesperadamente (código ${child.exitCode}).`);
       }
@@ -972,4 +1045,4 @@ class LlamaEngine {
   }
 }
 
-module.exports = { LlamaEngine };
+module.exports = { LlamaEngine, computeSafeLaunchProfile };
