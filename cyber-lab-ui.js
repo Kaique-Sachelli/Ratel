@@ -393,8 +393,8 @@
     });
 
     const recentMessages = state.history.slice(-14).map((m) => ({
-      role: m.role === 'user' ? 'user' : 'assistant',
-      content: m.content
+      r: m.role === 'user' ? 'u' : 'a',
+      t: String(m.content || '')
     }));
 
     streaming = true;
@@ -403,6 +403,14 @@
 
     let acc = '';
     let firstToken = true;
+    const startTs = Date.now();
+    const waitTimer = setInterval(() => {
+      if (!firstToken || !streaming || !botBubble?.body) { clearInterval(waitTimer); return; }
+      const secs = ((Date.now() - startTs) / 1000).toFixed(1).replace('.', ',');
+      botBubble.body.textContent = `Carregando ${activeModel} no Cyber Lab… (${secs} s)`;
+    }, 300);
+    const stopWaitTimer = () => clearInterval(waitTimer);
+
     const effortCtx = (typeof getActiveEffort === 'function' ? getActiveEffort().numCtx : 8192) || 8192;
 
     abortStream = window.OllamaClient.streamChat({
@@ -412,22 +420,26 @@
       think: false,
       temperature: 0.45,
       numCtx: effortCtx,
-      onChunk: ({ content }) => {
-        if (!content) return;
+      onChunk: (delta, fullText) => {
+        const piece = typeof delta === 'string' ? delta : (delta?.content || '');
+        const combined = typeof fullText === 'string' && fullText ? fullText : (acc + piece);
+        if (!piece && !combined) return;
         if (firstToken) {
           firstToken = false;
+          stopWaitTimer();
           acc = '';
         }
-        acc += content;
+        acc = combined;
         if (botBubble?.body) botBubble.body.textContent = acc;
         const feed = el('cl-chat-feed');
         if (feed) feed.scrollTop = feed.scrollHeight;
       },
-      onDone: () => {
+      onDone: (fullText) => {
+        stopWaitTimer();
         streaming = false;
         abortStream = null;
         if (sendBtn) sendBtn.textContent = 'Enviar ↑';
-        const finalText = acc.trim() || '(Sem resposta do modelo.)';
+        const finalText = (typeof fullText === 'string' && fullText.trim() ? fullText.trim() : acc.trim()) || '(Sem resposta do modelo.)';
         if (botBubble?.body) botBubble.body.textContent = finalText;
         state.history.push({
           role: 'assistant',
@@ -437,6 +449,7 @@
         api?.cyberLabSaveHistory?.(state.history);
       },
       onError: (err) => {
+        stopWaitTimer();
         streaming = false;
         abortStream = null;
         if (sendBtn) sendBtn.textContent = 'Enviar ↑';

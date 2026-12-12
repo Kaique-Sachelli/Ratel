@@ -436,14 +436,20 @@
 
     const historyLimit = typeof maxHistory === 'number' && maxHistory > 0 ? maxHistory : 16;
     const history = (messages || [])
-      .filter((m) => m && m.r !== 'checkpoint' && typeof m.t === 'string' && (m.t.trim() || (m.files && m.files.length)) && !m.err)
+      .filter((m) => {
+        if (!m || m.r === 'checkpoint' || m.err) return false;
+        const txt = typeof m.t === 'string' ? m.t : (typeof m.content === 'string' ? m.content : '');
+        return Boolean(txt.trim() || (m.files && m.files.length));
+      })
       .slice(-historyLimit)
       .map((m) => {
+        const isUser = m.r === 'u' || m.role === 'user';
+        const normalized = typeof m.t === 'string' ? m : { ...m, r: isUser ? 'u' : 'a', t: String(m.content || '') };
         const msgObj = {
-          role: m.r === 'u' ? 'user' : 'assistant',
-          content: buildMessageContent(m)
+          role: isUser ? 'user' : 'assistant',
+          content: buildMessageContent(normalized)
         };
-        if (m.r === 'u' && Array.isArray(m.files)) {
+        if (isUser && Array.isArray(m.files)) {
           const imgs = m.files.filter((f) => f.isImage && f.base64).map((f) => f.base64);
           if (imgs.length) msgObj.images = imgs;
         }

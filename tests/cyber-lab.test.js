@@ -166,3 +166,10 @@ test('LlamaEngine computeSafeLaunchProfile protects 4GB VRAM across 4B, 7B and 8
   const pBig = computeSafeLaunchProfile(6.2 * GB);
   assert.equal(pBig.gpuLayers, 14);
 });
+
+test('Cyber Lab UI uses valid OllamaClient.streamChat message format and positional onChunk/onDone callbacks', () => {
+  const cyberUi = fs.readFileSync(path.join(ROOT, 'cyber-lab-ui.js'), 'utf8');
+  assert.match(cyberUi, /r:\s*m\.role === 'user' \? 'u' : 'a'/);
+  assert.match(cyberUi, /onChunk:\s*\(delta,\s*fullText\)/);
+  assert.match(cyberUi, /onDone:\s*\(fullText\)/);
+});
