@@ -3656,6 +3656,17 @@ $('#lg').innerHTML = LOGO(32);
 $('#hl').innerHTML = LOGO(60);
 
 window.toggleDark = window.RatelToggleDark = (origin) => A.advancedmode(origin || $('#hl') || $('#lg'));
+window.RatelSetDarkImmediate = (toDark) => {
+  const target = Boolean(toDark);
+  if (S.advancedMode === target) return;
+  if (!S.advancedMode && !ProviderManager.isAgentModel(model())) S.lastStandardModel = model();
+  S.advancedMode = target;
+  normalizeModeModels();
+  ['#menu', '#menu-b', '#menu-submodel', '#ov'].forEach(id => { if ($(id)) $(id).hidden = true; });
+  save();
+  renderAll();
+  refreshOllama(false);
+};
 window.refreshOllama = refreshOllama;
 window.RatelGetCurrentChat = () => cur();
 window.RatelGetCurrentProjectName = () => getChatProjectName(cur());

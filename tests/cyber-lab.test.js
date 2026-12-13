@@ -173,3 +173,32 @@ test('Cyber Lab UI uses valid OllamaClient.streamChat message format and positio
   assert.match(cyberUi, /onChunk:\s*\(delta,\s*fullText\)/);
   assert.match(cyberUi, /onDone:\s*\(fullText\)/);
 });
+
+test('RatelCyberTransition generates binary 0/1 skull mesh, supports reverse exit mode and wires into Cyber Lab', () => {
+  const tr = require('../cyber-transition.js');
+  const pts = tr.buildBinarySkullPoints(42, 38);
+  assert.ok(pts.length > 250, 'Skull mesh should have rich binary density');
+  assert.ok(pts.some((p) => p.kind === 1), 'Should contain cranium/jaw body points');
+  assert.ok(pts.some((p) => p.kind === 2), 'Should contain purple neon edge points');
+  assert.ok(pts.some((p) => p.kind === 3), 'Should contain glowing eye core points');
+  // Centro das cavidades oculares ao redor da pupila deve ser vazado (0)
+  assert.equal(tr.classifySkullPoint(-0.34, -0.05), 0);
+
+  // Suporte ao modo reverso (exit)
+  assert.equal(typeof tr.exit, 'function');
+  assert.ok(tr.EXIT_COMMIT_AT > 0 && tr.EXIT_COMMIT_AT < 0.5, 'Exit commit should happen while binary curtain covers screen');
+  let exitCommitted = false;
+  let exitFinished = false;
+  tr.exit({ commit: () => { exitCommitted = true; }, onFinish: () => { exitFinished = true; } });
+  assert.equal(exitCommitted, true);
+  assert.equal(exitFinished, true);
+
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const cyberUi = fs.readFileSync(path.join(ROOT, 'cyber-lab-ui.js'), 'utf8');
+  const appJs = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
+  assert.match(html, /cyber-transition\.js/);
+  assert.match(cyberUi, /window\.RatelCyberTransition\.run/);
+  assert.match(cyberUi, /direction:\s*'exit'/);
+  assert.match(cyberUi, /cl-exit-btn.*runExitTransition/);
+  assert.match(appJs, /window\.RatelSetDarkImmediate\s*=/);
+});

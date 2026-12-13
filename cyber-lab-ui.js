@@ -74,18 +74,62 @@
     if (modal) modal.hidden = true;
   }
 
+  function runExitTransition({ targetVersion = null, silent = false } = {}) {
+    const applyExit = () => {
+      close({ silent: true });
+      if (targetVersion === 'dark' || targetVersion === 'standard') {
+        const wantDark = targetVersion === 'dark';
+        if (typeof window.RatelSetDarkImmediate === 'function') {
+          window.RatelSetDarkImmediate(wantDark);
+        } else if (typeof S !== 'undefined' && S.advancedMode !== wantDark && typeof window.RatelToggleDark === 'function') {
+          window.RatelToggleDark(lastTriggerOrigin);
+        }
+      }
+    };
+
+    const afterExit = () => {
+      if (silent) return;
+      if (targetVersion === 'dark') notify('Modo Dark ativo.', 'Ratel');
+      else if (targetVersion === 'standard') notify('Ratel Normal ativo.', 'Ratel');
+      else notify('Voltando para a interface principal do Ratel.', 'Ratel');
+    };
+
+    if (window.RatelCyberTransition && typeof window.RatelCyberTransition.run === 'function') {
+      if (window.RatelCyberTransition.active) return;
+      window.RatelCyberTransition.run({
+        direction: 'exit',
+        commit: applyExit,
+        onFinish: afterExit
+      });
+    } else {
+      applyExit();
+      afterExit();
+    }
+  }
+
   function selectVersion(version) {
     closeVersionPicker();
     const cur = getCurrentVersion();
     if (version === cur) return;
 
     if (version === 'cyber') {
-      open();
+      if (window.RatelCyberTransition && typeof window.RatelCyberTransition.run === 'function') {
+        if (window.RatelCyberTransition.active) return;
+        window.RatelCyberTransition.run({
+          direction: 'enter',
+          commit: () => { open(); },
+          onFinish: () => { el('cl-chat-input')?.focus(); }
+        });
+      } else {
+        open();
+      }
       return;
     }
 
+    // Saindo do Cyber Lab -> executa o inverso da animação da caveira binária
     if (isOpen) {
-      close({ silent: true });
+      runExitTransition({ targetVersion: version });
+      return;
     }
 
     if (version === 'dark') {
@@ -512,7 +556,7 @@
       btn.addEventListener('click', () => switchTab(btn.dataset.clTab));
     });
     el('cl-switch-version-btn')?.addEventListener('click', () => openVersionPicker(el('cl-switch-version-btn')));
-    el('cl-exit-btn')?.addEventListener('click', () => close());
+    el('cl-exit-btn')?.addEventListener('click', () => runExitTransition());
 
     // Chat isolado
     el('cl-chat-form')?.addEventListener('submit', (e) => {
@@ -601,6 +645,7 @@
   window.RatelCyberLab = {
     open,
     close,
+    closeWithTransition: runExitTransition,
     switchTab,
     isOpen: () => isOpen,
     refresh: refreshStateFromMain
