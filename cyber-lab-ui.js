@@ -281,18 +281,99 @@
     }).join('');
   }
 
+  let heroTermTimer = null;
+  const HERO_TERMINAL_LINES = [
+    '> sandbox 127.0.0.1 ativo · zero telemetria externa',
+    '> deephat:7b + motor RAG local prontos para auditoria',
+    '> dataset isolado do chat comum e do cofre Obsidian',
+    '> análise defensiva, logs, hardening e revisão de código'
+  ];
+
+  function stopHeroTerminal() {
+    if (heroTermTimer) {
+      clearInterval(heroTermTimer);
+      heroTermTimer = null;
+    }
+  }
+
+  function startHeroTerminal() {
+    stopHeroTerminal();
+    const target = el('cl-hero-term-text');
+    if (!target) return;
+    let lineIdx = 0;
+    let charIdx = 0;
+    let holdTicks = 0;
+    heroTermTimer = setInterval(() => {
+      const node = el('cl-hero-term-text');
+      if (!node || !isOpen) { stopHeroTerminal(); return; }
+      const full = HERO_TERMINAL_LINES[lineIdx];
+      if (charIdx < full.length) {
+        charIdx++;
+        node.textContent = full.slice(0, charIdx);
+      } else if (holdTicks < 34) {
+        holdTicks++;
+      } else {
+        holdTicks = 0;
+        charIdx = 0;
+        lineIdx = (lineIdx + 1) % HERO_TERMINAL_LINES.length;
+        node.textContent = '';
+      }
+    }, 52);
+  }
+
+  function formatCyberContentHtml(rawText) {
+    const src = String(rawText || '');
+    const parts = src.split(/```([a-zA-Z0-9_-]*)\n?([\s\S]*?)```/g);
+    let html = '';
+    for (let i = 0; i < parts.length; i += 3) {
+      const prose = parts[i] || '';
+      if (prose) {
+        const escaped = escHtml(prose).replace(/`([^`\n]+)`/g, '<code class="cl-inline-code">$1</code>');
+        html += escaped;
+      }
+      if (i + 2 < parts.length) {
+        const lang = (parts[i + 1] || 'code').trim();
+        const code = parts[i + 2] || '';
+        html += `<div class="cl-code-wrap"><div class="cl-code-head"><span>${escHtml(lang)}</span><button type="button" class="cl-copy-code">Copiar</button></div><pre><code>${escHtml(code)}</code></pre></div>`;
+      }
+    }
+    return html;
+  }
+
   function renderChatHistory() {
     const feed = el('cl-chat-feed');
     if (!feed) return;
     if (!state.history || !state.history.length) {
+      const activeModel = resolveActiveCyberModel();
       feed.innerHTML = `
-        <div class="cl-msg bot">
-          <div class="cl-msg-meta">🛡️ RATEL · CYBER LAB <span class="cl-msg-rag-tag">AMBIENTE ISOLADO</span></div>
-          <div>Bem-vindo ao <strong>Cyber Lab</strong>. Tudo o que acontece aqui é 100% isolado do chat comum: o seu documento de exemplos e o modelo dedicado só atuam dentro desta área.</div>
+        <div class="cl-hero-empty">
+          <div class="cl-hypercube-wrap" aria-hidden="true">
+            <canvas id="cl-hypercube-canvas" width="176" height="176"></canvas>
+          </div>
+          <span class="cl-hero-eyebrow">SENTINEL DECK · ${escHtml(activeModel.toUpperCase())}</span>
+          <h2>Ambiente Isolado de Cibersegurança</h2>
+          <p class="cl-hero-terminal"><span id="cl-hero-term-text">&gt; sandbox 127.0.0.1 ativo · zero telemetria externa</span><span class="cl-cursor" aria-hidden="true"></span></p>
+          <div class="cl-quick-prompts">
+            <button type="button" class="cl-quick-chip" data-cl-prompt="Crie um checklist prático de hardening para um servidor Linux e uma API Node.js em produção.">🛡️ Checklist de Hardening</button>
+            <button type="button" class="cl-quick-chip" data-cl-prompt="Explique como auditar cabeçalhos HTTP de segurança (CSP, HSTS, X-Frame-Options) e corrija vulnerabilidades comuns.">🔎 Auditoria HTTP &amp; CSP</button>
+            <button type="button" class="cl-quick-chip" data-cl-prompt="Quais são os 5 principais riscos OWASP em aplicações web modernas e como mitigar cada um no código?">🧬 Mitigação OWASP Top 5</button>
+          </div>
         </div>`;
+      feed.querySelectorAll('[data-cl-prompt]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const inp = el('cl-chat-input');
+          if (inp) {
+            inp.value = btn.dataset.clPrompt || '';
+            inp.focus();
+          }
+          handleSendCyberMessage();
+        });
+      });
+      startHeroTerminal();
       return;
     }
 
+    stopHeroTerminal();
     feed.innerHTML = '';
     for (const msg of state.history) {
       appendChatBubble(msg.role, msg.content, msg.meta || {});
@@ -321,7 +402,12 @@
     }
 
     const body = document.createElement('div');
-    body.textContent = content || '';
+    body.className = 'cl-msg-body';
+    if (role === 'user' || !String(content || '').includes('`')) {
+      body.textContent = content || '';
+    } else {
+      body.innerHTML = formatCyberContentHtml(content);
+    }
 
     div.append(header, body);
     feed.appendChild(div);
@@ -399,6 +485,7 @@
       if (typeof abortStream === 'function') abortStream();
       streaming = false;
       abortStream = null;
+      window.RatelCyberFX?.setBusy?.(false);
       if (el('cl-chat-send')) el('cl-chat-send').textContent = 'Enviar ↑';
       return;
     }
@@ -424,6 +511,7 @@
 
     // Remove mensagem de boas-vindas se for a primeira mensagem real
     if (!state.history.length && el('cl-chat-feed')) {
+      stopHeroTerminal();
       el('cl-chat-feed').innerHTML = '';
     }
 
@@ -442,6 +530,7 @@
     }));
 
     streaming = true;
+    window.RatelCyberFX?.setBusy?.(true);
     const sendBtn = el('cl-chat-send');
     if (sendBtn) sendBtn.textContent = '⏹ Parar';
 
@@ -482,9 +571,13 @@
         stopWaitTimer();
         streaming = false;
         abortStream = null;
+        window.RatelCyberFX?.setBusy?.(false);
         if (sendBtn) sendBtn.textContent = 'Enviar ↑';
         const finalText = (typeof fullText === 'string' && fullText.trim() ? fullText.trim() : acc.trim()) || '(Sem resposta do modelo.)';
-        if (botBubble?.body) botBubble.body.textContent = finalText;
+        if (botBubble?.body) {
+          if (finalText.includes('`')) botBubble.body.innerHTML = formatCyberContentHtml(finalText);
+          else botBubble.body.textContent = finalText;
+        }
         state.history.push({
           role: 'assistant',
           content: finalText,
@@ -496,6 +589,7 @@
         stopWaitTimer();
         streaming = false;
         abortStream = null;
+        window.RatelCyberFX?.setBusy?.(false);
         if (sendBtn) sendBtn.textContent = 'Enviar ↑';
         const errMsg = `Erro ao gerar resposta no Cyber Lab: ${err?.message || 'verifique se o modelo local está disponível.'}`;
         if (botBubble?.body) botBubble.body.textContent = errMsg;
@@ -519,6 +613,8 @@
       streaming = false;
       abortStream = null;
     }
+    stopHeroTerminal();
+    window.RatelCyberFX?.setBusy?.(false);
     isOpen = false;
     delete document.documentElement.dataset.cyber;
     const panel = el('cyber-lab');
@@ -559,6 +655,15 @@
     el('cl-exit-btn')?.addEventListener('click', () => runExitTransition());
 
     // Chat isolado
+    el('cl-chat-feed')?.addEventListener('click', (e) => {
+      const copyBtn = e.target.closest('.cl-copy-code');
+      if (!copyBtn) return;
+      const code = copyBtn.closest('.cl-code-wrap')?.querySelector('pre code')?.textContent || '';
+      if (!code) return;
+      navigator.clipboard?.writeText?.(code).catch(() => {});
+      copyBtn.textContent = 'Copiado!';
+      setTimeout(() => { copyBtn.textContent = 'Copiar'; }, 1400);
+    });
     el('cl-chat-form')?.addEventListener('submit', (e) => {
       e.preventDefault();
       handleSendCyberMessage();

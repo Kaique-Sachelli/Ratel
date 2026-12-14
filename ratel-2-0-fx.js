@@ -225,8 +225,8 @@
         <button type="button" class="r2-dock-item" data-r2-dock="voice" aria-label="Conversação Natural">
           <span>🗣️</span><span class="r2-dock-tip">Conversação Natural</span>
         </button>
-        <span class="r2-dock-sep" aria-hidden="true"></span>
-        <button type="button" class="r2-dock-item" data-r2-dock="builder" aria-label="App Builder">
+        <span class="r2-dock-sep" data-advanced-only aria-hidden="true"></span>
+        <button type="button" class="r2-dock-item" data-r2-dock="builder" data-advanced-only aria-label="App Builder">
           <span>🎨</span><span class="r2-dock-tip">App Builder Live</span>
         </button>
         <button type="button" class="r2-dock-item" data-r2-dock="studio" data-advanced-only aria-label="Central do Agente 3D">
@@ -303,6 +303,7 @@
       } else if (action === 'voice') {
         document.getElementById('nc-open-btn')?.click();
       } else if (action === 'builder') {
+        if (document.documentElement.dataset.mode !== 'advanced') return;
         root.RatelAgentStudio?.close?.();
         root.RatelExtraTools?.close?.();
         document.querySelector('[data-act="startbuilder"]')?.click();

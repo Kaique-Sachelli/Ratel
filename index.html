@@ -80,7 +80,7 @@
         <button class="ib" id="btn-export" data-act="export" aria-label="Exportar conversa" title="Exportar conversa (.md ou .txt)">
           <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3v8.5M5.5 8.5L9 12l3.5-3.5M3.5 14.5h11"/></svg>
         </button>
-        <button class="ib" id="btn-builder" data-act="togglebuilder" aria-label="App Builder & Live Preview" title="App Builder (Live Preview)">
+        <button class="ib" id="btn-builder" data-advanced-only hidden data-act="togglebuilder" aria-label="App Builder & Live Preview" title="App Builder (Live Preview)">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 3v18"/><path d="M16 8l3 3-3 3"/></svg>
         </button>
         <button class="ib" data-standard-only data-act="theme" aria-label="Alternar tema claro e escuro" title="Alternar tema claro e escuro">
@@ -187,7 +187,7 @@
         </div>
         <div class="chips" id="chips">
           <button class="chip" data-act="startnatural">🗣️ Conversação Natural</button>
-          <button class="chip" data-act="startbuilder">🎨 Criar App / Site</button>
+          <button class="chip" data-advanced-only hidden data-act="startbuilder">🎨 Criar App / Site</button>
           <button class="chip" data-advanced-only hidden data-act="openmapsprospector">📍 Prospectar Clientes (Maps)</button>
           <button class="chip" data-act="toggleanon">🕶️ Conversa Anônima</button>
           <button class="chip" data-advanced-only hidden data-act="openextras">⚡ Conversor de Arquivos</button>
@@ -1520,26 +1520,44 @@
       </div>
     </div>
 
-    <!-- ÁREA ISOLADA: CYBER LAB (Tema Roxo & Verde + Modelo Híbrido) -->
+    <!-- ÁREA ISOLADA: CYBER LAB 2.0 · SENTINEL DECK (Roxo Neon & Verde Cyber + Modelo Híbrido) -->
     <section id="cyber-lab" class="cyber-lab" aria-label="Ratel Cyber Lab" hidden>
+      <!-- Palco Interativo 60 FPS (Placa de Circuito + Hexágonos Spotlight / Grade 3D / Radar Matrix) -->
+      <canvas id="cl-bg-canvas" class="cl-bg-canvas" aria-hidden="true"></canvas>
+
+      <!-- Moldura HUD técnica nos cantos -->
+      <div class="cl-hud-frame" aria-hidden="true">
+        <span class="cl-hud-corner tl"></span>
+        <span class="cl-hud-corner tr"></span>
+        <span class="cl-hud-corner bl"></span>
+        <span class="cl-hud-corner br"></span>
+      </div>
+
+      <!-- Barra flutuante estilo Ilha Dinâmica -->
       <header class="cl-top">
-        <div class="cl-brand" id="cl-brand-trigger" title="Clique 2 vezes para trocar a versão do Ratel">
-          <div class="cl-brand-shield" aria-hidden="true">🛡️</div>
-          <div class="cl-brand-title">
-            <strong>RATEL · CYBER LAB</strong>
-            <small>Ambiente Isolado de Cibersegurança · Modelo Híbrido</small>
+        <div class="cl-island">
+          <div class="cl-brand" id="cl-brand-trigger" title="Clique 2 vezes para trocar a versão do Ratel">
+            <div class="cl-brand-shield" aria-hidden="true">
+              <span class="cl-brand-ring"></span>
+              <span class="cl-brand-core">🛡️</span>
+            </div>
+            <div class="cl-brand-title">
+              <strong>RATEL · CYBER LAB</strong>
+              <small>SENTINEL DECK · AMBIENTE ISOLADO</small>
+            </div>
           </div>
-        </div>
 
-        <div class="cl-tabs" role="tablist" aria-label="Seções do Cyber Lab">
-          <button type="button" class="cl-tab on" role="tab" aria-selected="true" data-cl-tab="chat">💬 Chat Isolado</button>
-          <button type="button" class="cl-tab" role="tab" aria-selected="false" data-cl-tab="dataset">📚 Dataset &amp; Modelo Híbrido</button>
-          <button type="button" class="cl-tab" role="tab" aria-selected="false" data-cl-tab="modules">🧩 Funções Cyber</button>
-        </div>
+          <div class="cl-tabs" role="tablist" aria-label="Seções do Cyber Lab">
+            <button type="button" class="cl-tab on" role="tab" aria-selected="true" data-cl-tab="chat">💬 Chat Isolado</button>
+            <button type="button" class="cl-tab" role="tab" aria-selected="false" data-cl-tab="dataset">📚 Dataset &amp; Híbrido</button>
+            <button type="button" class="cl-tab" role="tab" aria-selected="false" data-cl-tab="modules">🧩 Funções Cyber</button>
+          </div>
 
-        <div class="cl-top-actions">
-          <button type="button" class="cl-btn" id="cl-switch-version-btn">⇄ Trocar Versão</button>
-          <button type="button" class="cl-btn" id="cl-exit-btn">← Sair</button>
+          <div class="cl-top-actions">
+            <button type="button" class="cl-btn cl-scene-pill" id="cl-scene-btn" title="Alternar cenário de fundo do Cyber Lab"><span aria-hidden="true">⬢</span> Circuitos Hex</button>
+            <button type="button" class="cl-btn" id="cl-switch-version-btn">⇄ Versão</button>
+            <button type="button" class="cl-btn cl-exit-pill" id="cl-exit-btn">← Sair</button>
+          </div>
         </div>
       </header>
 
@@ -1548,23 +1566,60 @@
           <span class="cl-pill purple" id="cl-pill-model"><i></i> Modelo: carregando…</span>
           <span class="cl-pill" id="cl-pill-dataset"><i></i> Dataset: 0 exemplos · RAG ON</span>
           <span class="cl-pill" id="cl-pill-isolation"><i></i> Isolado do chat comum</span>
+          <span class="cl-pill cl-pill-telemetry" aria-hidden="true"><i></i> <span id="cl-hud-fps">60 FPS</span> · <span id="cl-hud-scene">CIRCUITOS HEX</span></span>
         </div>
 
         <!-- ABA 1: CHAT ISOLADO -->
         <div class="cl-section" id="cl-sec-chat" role="tabpanel">
           <div class="cl-chat-grid">
-            <div class="cl-chat-panel">
+            <div class="cl-chat-panel cl-beam-box">
+              <div class="cl-console-bar">
+                <div class="cl-console-dots" aria-hidden="true">
+                  <span class="dot-v"></span><span class="dot-g"></span><span class="dot-d"></span>
+                </div>
+                <span class="cl-console-title">SENTINEL // SHELL ISOLADO · 127.0.0.1</span>
+                <div class="cl-wave-bars" id="cl-wave-bars" aria-hidden="true">
+                  <span></span><span></span><span></span><span></span><span></span>
+                </div>
+              </div>
+
               <div class="cl-chat-feed" id="cl-chat-feed" aria-live="polite"></div>
+
               <form class="cl-chat-form" id="cl-chat-form">
-                <textarea id="cl-chat-input" class="cl-chat-input" rows="2" placeholder="Converse no Cyber Lab (o documento de segurança só é aplicado aqui)…"></textarea>
-                <button type="submit" class="cl-btn primary" id="cl-chat-send">Enviar ↑</button>
+                <span class="cl-prompt-prefix" aria-hidden="true">&gt;_</span>
+                <textarea id="cl-chat-input" class="cl-chat-input" rows="2" placeholder="Digite um comando, log, código ou dúvida defensiva no Cyber Lab…"></textarea>
+                <button type="submit" class="cl-btn primary cl-send-btn" id="cl-chat-send">Enviar ↑</button>
               </form>
             </div>
 
             <aside class="cl-side-col">
-              <div class="cl-card">
-                <h3>⚙️ Motor Híbrido Ativo</h3>
-                <p>Use seu documento de 1.000 exemplos via busca local (RAG) agora e/ou selecione o modelo <code>.gguf</code> treinado no Colab quando ficar pronto.</p>
+              <!-- Card 1: Motor Híbrido + Chip Processador 3D -->
+              <div class="cl-card cl-spot-card">
+                <div class="cl-card-head-chip">
+                  <div>
+                    <h3>⚙️ Motor Híbrido Ativo</h3>
+                    <p>Modelo dedicado <code>.gguf</code> + busca RAG exclusiva deste lab.</p>
+                  </div>
+                  <div class="cl-chip-3d" aria-hidden="true" title="Processador Neural Local">
+                    <svg viewBox="0 0 64 64" width="54" height="54" fill="none">
+                      <g class="cl-chip-pins" stroke="#4ade80" stroke-width="1.6" stroke-linecap="round">
+                        <line x1="20" y1="6" x2="20" y2="14"/><line x1="32" y1="6" x2="32" y2="14"/><line x1="44" y1="6" x2="44" y2="14"/>
+                        <line x1="20" y1="50" x2="20" y2="58"/><line x1="32" y1="50" x2="32" y2="58"/><line x1="44" y1="50" x2="44" y2="58"/>
+                        <line x1="6" y1="20" x2="14" y2="20"/><line x1="6" y1="32" x2="14" y2="32"/><line x1="6" y1="44" x2="14" y2="44"/>
+                        <line x1="50" y1="20" x2="58" y2="20"/><line x1="50" y1="32" x2="58" y2="32"/><line x1="50" y1="44" x2="58" y2="44"/>
+                      </g>
+                      <rect x="14" y="14" width="36" height="36" rx="8" fill="rgba(18,12,38,0.95)" stroke="url(#clChipGrad)" stroke-width="2"/>
+                      <rect x="22" y="22" width="20" height="20" rx="4" fill="rgba(34,197,94,0.14)" stroke="#a855f7" stroke-width="1.3"/>
+                      <circle class="cl-chip-pulse" cx="32" cy="32" r="4" fill="#4ade80"/>
+                      <defs>
+                        <linearGradient id="clChipGrad" x1="14" y1="14" x2="50" y2="50">
+                          <stop offset="0%" stop-color="#a855f7"/>
+                          <stop offset="100%" stop-color="#22c55e"/>
+                        </linearGradient>
+                      </defs>
+                    </svg>
+                  </div>
+                </div>
 
                 <label class="cl-field">
                   <span>Modelo exclusivo do Cyber Lab</span>
@@ -1582,14 +1637,34 @@
                 </div>
               </div>
 
-              <div class="cl-card">
+              <!-- Feixe Conector SVG ligando Motor Híbrido <-> Dataset -->
+              <div class="cl-connector-beam" aria-hidden="true">
+                <svg viewBox="0 0 280 18" width="100%" height="18" preserveAspectRatio="none">
+                  <line x1="24" y1="9" x2="256" y2="9" stroke="rgba(168,85,247,0.28)" stroke-width="1.5" stroke-dasharray="4 4"/>
+                  <circle class="cl-beam-dot" cx="24" cy="9" r="3" fill="#4ade80"/>
+                  <circle class="cl-beam-dot delay" cx="256" cy="9" r="2.5" fill="#c084fc"/>
+                </svg>
+              </div>
+
+              <!-- Card 2: Status do Documento -->
+              <div class="cl-card cl-spot-card">
                 <h3>📚 Status do Documento</h3>
                 <p id="cl-side-ds-summary">Nenhum dataset carregado ainda.</p>
               </div>
 
-              <div class="cl-card">
-                <h3>🔒 Garantia de Isolamento</h3>
-                <p>As mensagens deste chat <strong>não</strong> são enviadas ao chat comum nem ao cofre do Obsidian, e seu documento de exemplos <strong>nunca</strong> é lido fora do Cyber Lab.</p>
+              <!-- Card 3: Garantia de Isolamento + Mini Radar ao Vivo -->
+              <div class="cl-card cl-spot-card cl-isolation-card">
+                <div class="cl-iso-row">
+                  <div class="cl-mini-radar" aria-hidden="true">
+                    <span class="cl-radar-sweep"></span>
+                    <span class="cl-radar-blip b1"></span>
+                    <span class="cl-radar-blip b2"></span>
+                  </div>
+                  <div>
+                    <h3>🔒 Garantia de Isolamento</h3>
+                    <p>Zero vazamento: mensagens <strong>não</strong> vão ao chat comum nem ao Obsidian, e o modelo roda 100% em <code>127.0.0.1</code>.</p>
+                  </div>
+                </div>
               </div>
             </aside>
           </div>
@@ -1836,6 +1911,7 @@
   <script src="ratel-2-0-fx.js"></script>
   <script src="ratel-2-0-widgets3d.js"></script>
   <script src="cyber-transition.js"></script>
+  <script src="cyber-lab-fx.js"></script>
   <script src="cyber-lab-ui.js"></script>
   <script src="context-manager-ui.js"></script>
 </body>

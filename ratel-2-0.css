@@ -516,6 +516,11 @@ body[data-ratel2="true"] .comp {
   margin: 0 2px;
 }
 
+.r2-dock-sep[hidden],
+.r2-dock-item[hidden] {
+  display: none !important;
+}
+
 .r2-dock-item {
   position: relative;
   width: 42px;

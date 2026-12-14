@@ -1569,7 +1569,7 @@ async function refreshOllama(showFeedback = false) {
 
 // Keep the standard chat usable when reopening a conversation that used an agent.
 function normalizeModeModels() {
-  if (S.advancedMode || (typeof RatelAppBuilder !== 'undefined' && RatelAppBuilder.isActive())) return;
+  if (S.advancedMode) return;
   const regular = MODELS.filter(m => !ProviderManager.isAgentModel(m[0]));
   const fallback = regular.find(m => m[0] === S.lastStandardModel)?.[0]
     || regular.find(m => m[1] !== 'nuvem')?.[0] || regular[0]?.[0] || 'qwen3.5:4b';
@@ -1613,6 +1613,9 @@ function applyInterfaceMode() {
   OllamaClient.setWindowTheme(S.theme);
   window.RatelAgentStudio?.syncMode();
   window.RatelExtraTools?.syncMode();
+  if (!S.advancedMode && typeof RatelAppBuilder !== 'undefined' && RatelAppBuilder.isActive()) {
+    RatelAppBuilder.close();
+  }
 }
 
 function renderAll() {
@@ -1868,7 +1871,7 @@ function dispatchModelStream(options) {
 }
 
 function dispatchModelWithoutMemory({ modelName, messages, systemPrompt, sessionId, onChunk, onDone, onError }) {
-  if (ProviderManager.isAgentModel(modelName) && !S.advancedMode && !(typeof RatelAppBuilder !== 'undefined' && RatelAppBuilder.isActive())) {
+  if (ProviderManager.isAgentModel(modelName) && !S.advancedMode) {
     let cancelled = false;
     queueMicrotask(() => { if (!cancelled && onError) onError({ message: 'Ative o Modo Dark para usar agentes locais.' }); });
     return () => { cancelled = true; };
@@ -2705,9 +2708,8 @@ const A = {
   },
   startbuilder: async () => {
     if (!S.advancedMode) {
-      S.advancedMode = true;
-      save();
-      applyInterfaceMode();
+      toast('Ative o Modo Dark para usar o App Builder Live.');
+      return;
     }
     const current = cur();
     const chatTitle = current?.title || 'meu-site';
@@ -2737,6 +2739,10 @@ const A = {
     toast('🎨 App Builder ativado! Descreva o que deseja construir para ver ao vivo.');
   },
   togglebuilder: () => {
+    if (!S.advancedMode) {
+      toast('Ative o Modo Dark para usar o App Builder Live.');
+      return;
+    }
     if (typeof RatelAppBuilder !== 'undefined') {
       const current = cur();
       const targetRoot = current?.builderRoot || (current?.model === 'agent:files' ? current?.agentRoot : null);

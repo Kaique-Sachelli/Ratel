@@ -202,3 +202,27 @@ test('RatelCyberTransition generates binary 0/1 skull mesh, supports reverse exi
   assert.match(cyberUi, /cl-exit-btn.*runExitTransition/);
   assert.match(appJs, /window\.RatelSetDarkImmediate\s*=/);
 });
+
+test('RatelCyberFX (Cyber Lab 2.0) provides 3 exclusive scenes, 4D hypercube mesh and Sentinel Deck UI wiring', () => {
+  const fx = require('../cyber-lab-fx.js');
+  assert.equal(fx.SCENES.length, 3);
+  assert.deepEqual(fx.SCENES.map((s) => s.id), ['circuit', 'grid3d', 'radar']);
+  assert.equal(fx.TESSERACT_VERTS.length, 16);
+  assert.equal(fx.TESSERACT_EDGES.length, 32);
+
+  const first = fx.getScene().id;
+  const second = fx.cycleScene().id;
+  assert.notEqual(first, second);
+  assert.equal(fx.setScene('grid3d').id, 'grid3d');
+  assert.equal(fx.setScene('circuit').id, 'circuit');
+
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(ROOT, 'cyber-lab.css'), 'utf8');
+  assert.match(html, /cyber-lab-fx\.js/);
+  assert.match(html, /id="cl-bg-canvas"/);
+  assert.match(html, /class="cl-island"/);
+  assert.match(html, /id="cl-scene-btn"/);
+  assert.match(html, /class="cl-mini-radar"/);
+  assert.match(css, /\.cl-beam-box::before/);
+  assert.match(css, /\.cl-chip-3d/);
+});
