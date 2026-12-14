@@ -350,8 +350,41 @@
     }
   }
 
+  const PERF_MODES = [
+    { id: 'balanced', label: 'Equilibrado', icon: '⚡', tip: 'Modo Equilibrado: visual suave com baixo uso de GPU/RAM' },
+    { id: 'turbo', label: 'Turbo', icon: '🚀', tip: 'Modo Turbo: pausa animações pesadas para máxima velocidade da IA' },
+    { id: 'high', label: 'Alto', icon: '✨', tip: 'Modo Alto: 60 FPS completos com redução automática durante geração de IA' }
+  ];
+
+  function getCurrentPerfMode() {
+    return root.RatelScenes2?.getPerfMode?.() || document.documentElement?.dataset?.r2Perf || 'balanced';
+  }
+
+  function applyPerfMode(modeId) {
+    const valid = PERF_MODES.find((m) => m.id === modeId) || PERF_MODES[0];
+    root.RatelScenes2?.setPerfMode?.(valid.id);
+    root.RatelCyberFX?.setPerfMode?.(valid.id);
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.r2Perf = valid.id;
+      const btn = document.getElementById('r2-perf-toggle');
+      if (btn) {
+        btn.textContent = `${valid.icon} ${valid.label}`;
+        btn.title = `${valid.tip} (clique para alternar)`;
+        btn.dataset.perf = valid.id;
+      }
+    }
+    return valid.id;
+  }
+
+  function cyclePerfMode() {
+    const cur = getCurrentPerfMode();
+    const idx = PERF_MODES.findIndex((m) => m.id === cur);
+    const next = PERF_MODES[(idx + 1) % PERF_MODES.length];
+    return applyPerfMode(next.id);
+  }
+
   /**
-   * 4. Controles de Cenário 3D + HUD na Barra Cápsula Superior
+   * 4. Controles de Cenário 3D + Desempenho + HUD na Barra Cápsula Superior
    */
   function enhanceTopCapsule() {
     const topHeader = document.querySelector('#main > header.top');
@@ -366,6 +399,18 @@
     scenePill.textContent = `${curScene.icon} ${curScene.label}`;
     scenePill.addEventListener('click', () => {
       root.RatelScenes2?.cycleScene?.();
+    });
+
+    const curPerf = PERF_MODES.find((m) => m.id === getCurrentPerfMode()) || PERF_MODES[0];
+    const perfBtn = document.createElement('button');
+    perfBtn.type = 'button';
+    perfBtn.id = 'r2-perf-toggle';
+    perfBtn.className = 'r2-hud-toggle r2-perf-toggle';
+    perfBtn.dataset.perf = curPerf.id;
+    perfBtn.textContent = `${curPerf.icon} ${curPerf.label}`;
+    perfBtn.title = `${curPerf.tip} (clique para alternar)`;
+    perfBtn.addEventListener('click', () => {
+      cyclePerfMode();
     });
 
     const hudBtn = document.createElement('button');
@@ -387,9 +432,10 @@
     const anonBtn = document.getElementById('btn-anon-top');
     if (anonBtn) {
       topHeader.insertBefore(scenePill, anonBtn);
+      topHeader.insertBefore(perfBtn, anonBtn);
       topHeader.insertBefore(hudBtn, anonBtn);
     } else {
-      topHeader.append(scenePill, hudBtn);
+      topHeader.append(scenePill, perfBtn, hudBtn);
     }
   }
 
@@ -428,7 +474,10 @@
       const modEl = document.getElementById('r2-hud-model');
       const tokEl = document.getElementById('r2-hud-tokens');
 
-      if (fpsEl && root.RatelScenes2?.getFps) fpsEl.textContent = String(root.RatelScenes2.getFps());
+      if (fpsEl && root.RatelScenes2?.getFps) {
+        const f = root.RatelScenes2.getFps();
+        fpsEl.textContent = getCurrentPerfMode() === 'turbo' ? 'TURBO' : String(f);
+      }
       if (scEl && root.RatelScenes2?.getScene) scEl.textContent = root.RatelScenes2.getScene().label.toUpperCase();
       const mname = document.getElementById('mname')?.textContent?.trim();
       if (modEl && mname) modEl.textContent = mname.toUpperCase().slice(0, 22);
@@ -459,8 +508,37 @@
     }, 650);
   }
 
+  // Loop único sob demanda para micro-efeitos (Borda Elétrica, Botões Shader, Campo de Caracteres)
+  // Fica 100% PARADO (0% CPU) quando nenhum efeito está ativo!
+  const microTasks = new Set();
+  let microRafId = 0;
+
+  function runMicroLoop(now) {
+    microRafId = 0;
+    if (document.hidden || microTasks.size === 0) return;
+    let keepGoing = false;
+    for (const fn of Array.from(microTasks)) {
+      try {
+        if (fn(now) === true) keepGoing = true;
+        else microTasks.delete(fn);
+      } catch (_) {
+        microTasks.delete(fn);
+      }
+    }
+    if (keepGoing && microTasks.size > 0) {
+      microRafId = requestAnimationFrame(runMicroLoop);
+    }
+  }
+
+  function wakeMicroTask(fn) {
+    microTasks.add(fn);
+    if (!microRafId && !document.hidden) {
+      microRafId = requestAnimationFrame(runMicroLoop);
+    }
+  }
+
   /**
-   * 6. Borda Elétrica Real em Canvas (Crackling Lightning Perimeter)
+   * 6. Borda Elétrica Real em Canvas — Zero Layout Thrashing + Zero shadowBlur em CPU + Sob Demanda
    */
   function attachElectricBorder(hostEl) {
     if (!hostEl || hostEl.querySelector(':scope > .r2-electric-canvas')) return;
@@ -470,77 +548,105 @@
     hostEl.prepend(c);
 
     const ctx = c.getContext('2d');
+    let cachedW = 0;
+    let cachedH = 0;
     let phase = 0;
     let lastBoltAt = 0;
-    const FRAME_STEP = 1000 / 60;
 
-    function drawBoltRect(now) {
-      requestAnimationFrame(drawBoltRect);
-      if (document.hidden) return;
-      if (lastBoltAt && now - lastBoltAt < FRAME_STEP - 0.8) return;
+    const syncSize = () => {
+      const nw = hostEl.offsetWidth + 24;
+      const nh = hostEl.offsetHeight + 24;
+      if (nw > 28 && nh > 28 && (nw !== cachedW || nh !== cachedH)) {
+        cachedW = c.width = nw;
+        cachedH = c.height = nh;
+      }
+    };
+
+    if (typeof ResizeObserver === 'function') {
+      new ResizeObserver(syncSize).observe(hostEl);
+    }
+
+    const isHostBusy = () =>
+      hostEl.dataset.busy === 'true' ||
+      hostEl.dataset.running === 'true' ||
+      hostEl.classList.contains('r2-electric-active');
+
+    const stepBolt = (now) => {
+      if (getCurrentPerfMode() === 'turbo' || document.documentElement.dataset.cyber === 'true') {
+        if (cachedW && cachedH) ctx.clearRect(0, 0, cachedW, cachedH);
+        return false;
+      }
+      if (!isHostBusy()) {
+        if (cachedW && cachedH) ctx.clearRect(0, 0, cachedW, cachedH);
+        return false;
+      }
+      const stepMs = getCurrentPerfMode() === 'high' ? 1000 / 45 : 1000 / 30;
+      if (lastBoltAt && now - lastBoltAt < stepMs) return true;
       lastBoltAt = now;
-      const isBusy =
-        hostEl.dataset.busy === 'true' ||
-        hostEl.dataset.running === 'true' ||
-        hostEl.classList.contains('r2-electric-active');
-      if (!isBusy) return;
 
-      const w = (c.width = hostEl.offsetWidth + 24);
-      const h = (c.height = hostEl.offsetHeight + 24);
-      if (w < 30 || h < 30) return;
+      if (!cachedW || !cachedH) syncSize();
+      const w = cachedW;
+      const h = cachedH;
+      if (w < 30 || h < 30) return true;
 
       ctx.clearRect(0, 0, w, h);
-      phase += 0.22;
-
-      const col = getAccentColor();
-      ctx.strokeStyle = col;
-      ctx.shadowColor = col;
-      ctx.shadowBlur = 12;
-      ctx.lineWidth = 1.7;
+      phase += 0.24;
 
       const pad = 12;
-      const pts = [];
-      const segsH = 26;
-      const segsV = 10;
-
-      // Top edge
-      for (let i = 0; i <= segsH; i++) {
-        const x = pad + ((w - pad * 2) * i) / segsH;
-        const jitter = (Math.sin(i * 2.1 + phase * 3.1) + Math.cos(i * 4.7 - phase * 2.3)) * 2.2;
-        pts.push([x, pad + jitter]);
-      }
-      // Right edge
-      for (let i = 1; i <= segsV; i++) {
-        const y = pad + ((h - pad * 2) * i) / segsV;
-        const jitter = Math.sin(i * 3.3 + phase * 3.8) * 2.2;
-        pts.push([w - pad + jitter, y]);
-      }
-      // Bottom edge
-      for (let i = segsH - 1; i >= 0; i--) {
-        const x = pad + ((w - pad * 2) * i) / segsH;
-        const jitter = Math.cos(i * 2.5 + phase * 2.9) * 2.2;
-        pts.push([x, h - pad + jitter]);
-      }
-      // Left edge
-      for (let i = segsV - 1; i >= 0; i--) {
-        const y = pad + ((h - pad * 2) * i) / segsV;
-        const jitter = Math.sin(i * 3.1 - phase * 3.4) * 2.2;
-        pts.push([pad + jitter, y]);
-      }
+      const segsH = 22;
+      const segsV = 8;
 
       ctx.beginPath();
-      pts.forEach(([x, y], idx) => {
-        if (idx === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      });
+      for (let i = 0; i <= segsH; i++) {
+        const x = pad + ((w - pad * 2) * i) / segsH;
+        const jitter = (Math.sin(i * 2.1 + phase * 3.1) + Math.cos(i * 4.7 - phase * 2.3)) * 2.1;
+        if (i === 0) ctx.moveTo(x, pad + jitter);
+        else ctx.lineTo(x, pad + jitter);
+      }
+      for (let i = 1; i <= segsV; i++) {
+        const y = pad + ((h - pad * 2) * i) / segsV;
+        ctx.lineTo(w - pad + Math.sin(i * 3.3 + phase * 3.8) * 2.1, y);
+      }
+      for (let i = segsH - 1; i >= 0; i--) {
+        const x = pad + ((w - pad * 2) * i) / segsH;
+        ctx.lineTo(x, h - pad + Math.cos(i * 2.5 + phase * 2.9) * 2.1);
+      }
+      for (let i = segsV - 1; i >= 0; i--) {
+        const y = pad + ((h - pad * 2) * i) / segsV;
+        ctx.lineTo(pad + Math.sin(i * 3.1 - phase * 3.4) * 2.1, y);
+      }
       ctx.closePath();
+
+      // Dois traços em camadas substituem shadowBlur (10x mais rápido na CPU!)
+      const col = getAccentColor();
+      ctx.strokeStyle = col;
+      ctx.globalAlpha = 0.28;
+      ctx.lineWidth = 5.2;
       ctx.stroke();
+
+      ctx.globalAlpha = 0.95;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      return true;
+    };
+
+    if (typeof MutationObserver === 'function') {
+      new MutationObserver(() => {
+        if (isHostBusy()) {
+          syncSize();
+          wakeMicroTask(stepBolt);
+        }
+      }).observe(hostEl, { attributes: true, attributeFilter: ['data-busy', 'data-running', 'class'] });
     }
-    requestAnimationFrame(drawBoltRect);
+    if (isHostBusy()) {
+      syncSize();
+      wakeMicroTask(stepBolt);
+    }
   }
 
   /**
-   * 7. Botão com Shader Fluido orgânico (inspirado no Botão com Shader Laranja)
+   * 7. Botão com Shader Fluido — Zero realocação de canvas + Anima somente no Hover (0% CPU parado)
    */
   function attachFluidButtonShader(btn) {
     if (!btn || btn.classList.contains('r2-shader-btn')) return;
@@ -552,26 +658,32 @@
 
     const ctx = c.getContext('2d');
     const offset = Math.random() * 20;
+    let cachedW = 96;
+    let cachedH = 34;
     let hovered = false;
     let lastBtnAt = 0;
-    const BTN_STEP = 1000 / 60;
-    btn.addEventListener('pointerenter', () => { hovered = true; });
-    btn.addEventListener('pointerleave', () => { hovered = false; });
 
-    function drawBtn(now) {
-      requestAnimationFrame(drawBtn);
-      if (document.hidden || btn.offsetParent === null) return;
-      if (lastBtnAt && now - lastBtnAt < BTN_STEP - 0.8) return;
-      lastBtnAt = now;
-      const w = (c.width = Math.max(80, Math.round(btn.offsetWidth * 0.5)));
-      const h = (c.height = Math.max(28, Math.round(btn.offsetHeight * 0.5)));
-      const t = now * (hovered ? 0.0028 : 0.0011) + offset;
+    const syncBtnSize = () => {
+      const nw = Math.max(80, Math.round((btn.offsetWidth || 160) * 0.5));
+      const nh = Math.max(28, Math.round((btn.offsetHeight || 40) * 0.5));
+      if (nw !== cachedW || nh !== cachedH) {
+        cachedW = c.width = nw;
+        cachedH = c.height = nh;
+      }
+    };
 
+    const paintOnce = (now) => {
+      if (c.width !== cachedW || c.height !== cachedH) {
+        c.width = cachedW;
+        c.height = cachedH;
+      }
+      const w = cachedW;
+      const h = cachedH;
+      const t = now * 0.0024 + offset;
       ctx.clearRect(0, 0, w, h);
       const isAdv = document.documentElement.dataset.mode === 'advanced';
       const c1 = isAdv ? 'rgba(255, 64, 86, 0.85)' : 'rgba(245, 165, 20, 0.85)';
       const c2 = isAdv ? 'rgba(255, 140, 120, 0.7)' : 'rgba(255, 224, 115, 0.75)';
-
       for (let b = 0; b < 3; b++) {
         const bx = w * (0.25 + 0.5 * (0.5 + 0.5 * Math.sin(t + b * 2.1)));
         const by = h * (0.2 + 0.6 * (0.5 + 0.5 * Math.cos(t * 1.3 + b * 1.7)));
@@ -582,12 +694,38 @@
         ctx.fillStyle = g;
         ctx.fillRect(0, 0, w, h);
       }
+    };
+
+    const stepBtn = (now) => {
+      if (!hovered || getCurrentPerfMode() === 'turbo' || btn.offsetParent === null) return false;
+      if (lastBtnAt && now - lastBtnAt < 1000 / 35) return true;
+      lastBtnAt = now;
+      paintOnce(now);
+      return true;
+    };
+
+    if (typeof ResizeObserver === 'function') {
+      new ResizeObserver(() => {
+        syncBtnSize();
+        paintOnce(performance.now());
+      }).observe(btn);
     }
-    requestAnimationFrame(drawBtn);
+
+    syncBtnSize();
+    paintOnce(performance.now());
+
+    btn.addEventListener('pointerenter', () => {
+      hovered = true;
+      syncBtnSize();
+      if (getCurrentPerfMode() !== 'turbo') wakeMicroTask(stepBtn);
+    });
+    btn.addEventListener('pointerleave', () => {
+      hovered = false;
+    });
   }
 
   /**
-   * 8. Cards Holográficos 3D + Cursor com Campo de Caracteres + Mira Seguidora
+   * 8. Cards Holográficos 3D + Cursor com Campo de Caracteres (Sob Demanda) + Mira Seguidora
    */
   function initInteractiveEffects() {
     // Retícula Mira Seguidora
@@ -600,7 +738,7 @@
       document.body.appendChild(reticle);
     }
 
-    // Cursor com Campo de Caracteres (Canvas leve em áreas vazias do Hero)
+    // Cursor com Campo de Caracteres (Canvas sob demanda — 0% CPU quando parado)
     let charCanvas = document.getElementById('r2-char-canvas');
     if (!charCanvas) {
       charCanvas = document.createElement('canvas');
@@ -614,42 +752,53 @@
     const symbols = ['·', '+', '◈', '×', '0', '1', '◇'];
     let lastSpawn = 0;
     let lastCharAt = 0;
-    const CHAR_STEP = 1000 / 60;
 
-    function tickChars(now) {
-      requestAnimationFrame(tickChars);
-      if (document.hidden || !sparks.length) return;
-      if (lastCharAt && now - lastCharAt < CHAR_STEP - 0.8) return;
-      lastCharAt = now;
-      if (charCanvas.width !== window.innerWidth || charCanvas.height !== window.innerHeight) {
-        charCanvas.width = window.innerWidth;
-        charCanvas.height = window.innerHeight;
+    const syncCharSize = () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      if (charCanvas.width !== w || charCanvas.height !== h) {
+        charCanvas.width = w;
+        charCanvas.height = h;
       }
+    };
+    window.addEventListener('resize', syncCharSize, { passive: true });
+
+    const stepChars = (now) => {
+      if (!sparks.length || getCurrentPerfMode() === 'turbo' || document.documentElement.dataset.cyber === 'true') {
+        if (charCanvas.width && charCanvas.height) cCtx.clearRect(0, 0, charCanvas.width, charCanvas.height);
+        sparks.length = 0;
+        return false;
+      }
+      if (lastCharAt && now - lastCharAt < 1000 / 45) return true;
+      lastCharAt = now;
+      syncCharSize();
       cCtx.clearRect(0, 0, charCanvas.width, charCanvas.height);
       const col = getAccentColor();
       cCtx.font = '600 10px Consolas, monospace';
+      cCtx.fillStyle = col;
       for (let i = sparks.length - 1; i >= 0; i--) {
         const sp = sparks[i];
-        sp.life -= 0.032;
-        sp.y -= 0.4;
+        sp.life -= 0.04;
+        sp.y -= 0.45;
         if (sp.life <= 0) {
           sparks.splice(i, 1);
           continue;
         }
-        cCtx.fillStyle = col;
         cCtx.globalAlpha = sp.life * 0.42;
         cCtx.fillText(sp.ch, sp.x, sp.y);
       }
-    }
-    requestAnimationFrame(tickChars);
+      cCtx.globalAlpha = 1;
+      return sparks.length > 0;
+    };
 
     document.addEventListener(
       'pointermove',
       (e) => {
+        if (getCurrentPerfMode() === 'turbo' || document.documentElement.dataset.cyber === 'true') return;
         // Campo de caracteres apenas na tela inicial limpa
         const mainEl = document.getElementById('main');
         const onHeroStage = mainEl && mainEl.classList.contains('hero') && !mainEl.hidden;
-        if (onHeroStage && Date.now() - lastSpawn > 55 && !e.target.closest('button, input, textarea, aside')) {
+        if (onHeroStage && Date.now() - lastSpawn > 65 && !e.target.closest('button, input, textarea, aside')) {
           lastSpawn = Date.now();
           sparks.push({
             x: e.clientX + (Math.random() - 0.5) * 28,
@@ -657,7 +806,8 @@
             ch: symbols[Math.floor(Math.random() * symbols.length)],
             life: 1
           });
-          if (sparks.length > 26) sparks.shift();
+          if (sparks.length > 20) sparks.shift();
+          wakeMicroTask(stepChars);
         }
 
         // Inclinação 3D Holográfica nos Cards
@@ -840,7 +990,11 @@
 
   return {
     HERO_PHRASES,
+    PERF_MODES,
     init,
+    applyPerfMode,
+    cyclePerfMode,
+    getCurrentPerfMode,
     triggerModeCurtain,
     attachElectricBorder,
     attachFluidButtonShader

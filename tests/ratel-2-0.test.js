@@ -67,3 +67,28 @@ test('Ratel 2.0 está integrado no index.html, ratel-2-0.css e orbital-orb.js pr
 
   assert.ok(orbJs.includes('vortexParticles') && orbJs.includes('glassSpec'));
 });
+
+test('Otimizações de FPS: perfis de desempenho, Auto-Throttle de IA, sprite cache e zero shadowBlur/layout thrashing', () => {
+  assert.deepEqual(FX2.PERF_MODES.map((m) => m.id), ['balanced', 'turbo', 'high']);
+  assert.equal(Scenes2.setPerfMode('turbo'), 'turbo');
+  assert.equal(Scenes2.getFps(), 0);
+  assert.equal(Scenes2.setPerfMode('high'), 'high');
+  assert.equal(Scenes2.setPerfMode('balanced'), 'balanced');
+  Scenes2.setAiBusy(true);
+  Scenes2.setAiBusy(false);
+
+  const root = path.join(__dirname, '..');
+  const fxSrc = fs.readFileSync(path.join(root, 'ratel-2-0-fx.js'), 'utf8');
+  const scenesSrc = fs.readFileSync(path.join(root, 'ratel-2-0-scenes.js'), 'utf8');
+  const cssSrc = fs.readFileSync(path.join(root, 'ratel-2-0.css'), 'utf8');
+  const appSrc = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+
+  assert.match(fxSrc, /new ResizeObserver/);
+  assert.match(fxSrc, /wakeMicroTask/);
+  assert.doesNotMatch(fxSrc, /ctx\.shadowBlur\s*=/, 'Borda elétrica não deve usar shadowBlur em CPU');
+  assert.match(scenesSrc, /getGlowSprite/);
+  assert.match(scenesSrc, /isStageCovered/);
+  assert.match(cssSrc, /data-r2-perf="turbo"/);
+  assert.match(cssSrc, /r2-eclipse-rotate/);
+  assert.match(appSrc, /RatelScenes2\?\.setAiBusy\?\.\(busy\)/);
+});

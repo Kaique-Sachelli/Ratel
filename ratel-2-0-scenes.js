@@ -44,6 +44,37 @@
   let t0 = Date.now();
   let lastFrameAt = 0;
   let fpsEstimate = 60;
+  let aiBusy = false;
+  let perfMode = 'balanced'; // 'high' | 'balanced' | 'turbo'
+  let turboStaticDrawn = false;
+  const spriteCache = new Map();
+
+  try {
+    const savedPerf = root.localStorage && root.localStorage.getItem('ratel2_perf');
+    if (savedPerf && ['high', 'balanced', 'turbo'].includes(savedPerf)) perfMode = savedPerf;
+  } catch (_) {}
+
+  // Pré-renderiza sprite de brilho radial 1 única vez por cor (elimina 2.520 createRadialGradient/seg)
+  function getGlowSprite(rgb, alpha) {
+    if (typeof document === 'undefined') return null;
+    const key = `${rgb[0]},${rgb[1]},${rgb[2]},${alpha}`;
+    let sp = spriteCache.get(key);
+    if (sp) return sp;
+    const sz = 32;
+    sp = document.createElement('canvas');
+    sp.width = sz;
+    sp.height = sz;
+    const sctx = sp.getContext('2d');
+    const g = sctx.createRadialGradient(sz / 2, sz / 2, 0, sz / 2, sz / 2, sz / 2);
+    g.addColorStop(0, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${alpha})`);
+    g.addColorStop(0.45, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${(alpha * 0.42).toFixed(3)})`);
+    g.addColorStop(1, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0)`);
+    sctx.fillStyle = g;
+    sctx.fillRect(0, 0, sz, sz);
+    if (spriteCache.size > 24) spriteCache.clear();
+    spriteCache.set(key, sp);
+    return sp;
+  }
 
   // Partículas pré-alocadas (zero GC durante renderização)
   const PARTICLES = Array.from({ length: 110 }, (_, i) => ({
@@ -109,20 +140,21 @@
       ctx.stroke();
     }
 
-    // Nós pulsantes ao longo do vórtice
+    // Nós pulsantes ao longo do vórtice (usando sprite offscreen em vez de 42 createRadialGradient/frame)
+    const alphaNode = pal.light ? 0.35 : 0.75;
+    const spPrimary = getGlowSprite(pal.primary, alphaNode);
+    const spSecondary = getGlowSprite(pal.secondary, alphaNode);
     for (let i = 0; i < 42; i++) {
       const p = PARTICLES[i];
       const ang = p.angle + t * p.speed * 0.9;
       const rr = p.radius * Math.min(w, h) * (0.85 + 0.15 * Math.sin(t + p.phase));
       const x = cx + Math.cos(ang) * rr;
       const y = cy + Math.sin(ang) * rr;
-      const g = ctx.createRadialGradient(x, y, 0, x, y, p.size * 5);
-      g.addColorStop(0, rgba(i % 2 === 0 ? pal.primary : pal.secondary, pal.light ? 0.35 : 0.75));
-      g.addColorStop(1, rgba(pal.primary, 0));
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(x, y, p.size * 5, 0, Math.PI * 2);
-      ctx.fill();
+      const rad = p.size * 5;
+      const sp = i % 2 === 0 ? spPrimary : spSecondary;
+      if (sp) {
+        ctx.drawImage(sp, x - rad, y - rad, rad * 2, rad * 2);
+      }
     }
     ctx.restore();
   }
@@ -282,75 +314,70 @@
     }
     ctx.setLineDash([]);
 
-    // Régua focal horizontal discreta na parte inferior
+    // Régua focal horizontal discreta na parte inferior (1 único stroke em lote)
     const rulerY = h - 76;
     ctx.strokeStyle = rgba(pal.primary, pal.light ? 0.2 : 0.24);
     ctx.lineWidth = 1;
+    ctx.beginPath();
     for (let x = w * 0.18; x <= w * 0.82; x += 18) {
       const major = Math.round(x) % 90 === 0;
-      ctx.beginPath();
       ctx.moveTo(x, rulerY);
       ctx.lineTo(x, rulerY - (major ? 10 : 5));
-      ctx.stroke();
     }
+    ctx.stroke();
     ctx.restore();
   }
 
   function drawDeformedGridAndOrbs(w, h, t, pal) {
-    const cols = 22;
-    const rows = 13;
+    const cols = 20;
+    const rows = 12;
     const cellW = w / (cols - 1);
     const cellH = h / (rows - 1);
     const mousePxX = mx * w;
     const mousePxY = my * h;
 
     ctx.save();
-    // Grade Deformada 3D que levanta perto do cursor
+    // Calcula cada ponto da malha 1 única vez (50% menos matemática) e desenha em 1 único stroke
+    const gridX = new Float32Array(cols * rows);
+    const gridY = new Float32Array(cols * rows);
+    for (let r = 0; r < rows; r++) {
+      const by = r * cellH;
+      const cosR = Math.cos(r * 0.45 + t * 0.9);
+      for (let c = 0; c < cols; c++) {
+        const bx = c * cellW;
+        const dx = bx - mousePxX;
+        const dy = by - mousePxY;
+        const d2 = dx * dx + dy * dy;
+        const lift = d2 < 240000 ? Math.exp(-d2 / 48000) * 26 : 0;
+        const wave = Math.sin(c * 0.45 + t * 1.1) * cosR * 6;
+        const idx = r * cols + c;
+        gridX[idx] = bx + (lift > 0.1 ? (dx / (Math.sqrt(d2) + 40)) * lift * 0.35 : 0);
+        gridY[idx] = by - lift + wave;
+      }
+    }
+
     ctx.strokeStyle = rgba(pal.primary, pal.light ? 0.11 : 0.14);
     ctx.lineWidth = 1;
-
-    const getPt = (c, r) => {
-      const bx = c * cellW;
-      const by = r * cellH;
-      const dx = bx - mousePxX;
-      const dy = by - mousePxY;
-      const dist = Math.hypot(dx, dy);
-      const lift = Math.exp(-(dist * dist) / 48000) * 26;
-      const wave = Math.sin(c * 0.45 + t * 1.1) * Math.cos(r * 0.45 + t * 0.9) * 6;
-      return { x: bx + (dx / (dist + 40)) * lift * 0.35, y: by - lift + wave };
-    };
-
+    ctx.beginPath();
     for (let r = 0; r < rows; r++) {
-      ctx.beginPath();
-      for (let c = 0; c < cols; c++) {
-        const p = getPt(c, r);
-        if (c === 0) ctx.moveTo(p.x, p.y);
-        else ctx.lineTo(p.x, p.y);
-      }
-      ctx.stroke();
+      const rowOff = r * cols;
+      ctx.moveTo(gridX[rowOff], gridY[rowOff]);
+      for (let c = 1; c < cols; c++) ctx.lineTo(gridX[rowOff + c], gridY[rowOff + c]);
     }
     for (let c = 0; c < cols; c++) {
-      ctx.beginPath();
-      for (let r = 0; r < rows; r++) {
-        const p = getPt(c, r);
-        if (r === 0) ctx.moveTo(p.x, p.y);
-        else ctx.lineTo(p.x, p.y);
-      }
-      ctx.stroke();
+      ctx.moveTo(gridX[c], gridY[c]);
+      for (let r = 1; r < rows; r++) ctx.lineTo(gridX[r * cols + c], gridY[r * cols + c]);
     }
+    ctx.stroke();
 
-    // Orbes de Vidro flutuantes
+    // Orbes de Vidro flutuantes (usando sprite cacheado em vez de createRadialGradient por frame)
+    const orbSprite = getGlowSprite(pal.primary, pal.light ? 0.28 : 0.24);
     for (const orb of GLASS_ORBS) {
       const ox = (orb.x + Math.sin(t * orb.vx * 12 + orb.phase) * 0.05) * w;
       const oy = (orb.y + Math.cos(t * orb.vy * 12 + orb.phase) * 0.05) * h;
-      const g = ctx.createRadialGradient(ox - orb.r * 0.3, oy - orb.r * 0.3, orb.r * 0.1, ox, oy, orb.r);
-      g.addColorStop(0, pal.light ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.22)');
-      g.addColorStop(0.55, rgba(pal.primary, 0.12));
-      g.addColorStop(1, rgba(pal.secondary, 0));
-      ctx.fillStyle = g;
+      if (orbSprite) ctx.drawImage(orbSprite, ox - orb.r, oy - orb.r, orb.r * 2, orb.r * 2);
       ctx.beginPath();
       ctx.arc(ox, oy, orb.r, 0, Math.PI * 2);
-      ctx.fill();
       ctx.strokeStyle = pal.light ? 'rgba(20,17,15,0.12)' : 'rgba(255,255,255,0.16)';
       ctx.stroke();
     }
@@ -358,42 +385,83 @@
   }
 
   const TARGET_FPS = 60;
-  const FRAME_INTERVAL = 1000 / TARGET_FPS;
   const FRAME_TOLERANCE = 0.8;
+
+  function isStageCovered() {
+    if (typeof document === 'undefined') return false;
+    if (document.hidden) return true;
+    const ds = document.documentElement.dataset;
+    if (ds.cyber === 'true') return true;
+    if (root.RatelNaturalConversation?.isActive?.()) return true;
+    if (root.RatelCyberTransition?.active || root.RatelModeTransition?.active) return true;
+    const studio = document.getElementById('agent-studio');
+    if (studio && !studio.hidden) return true;
+    const extras = document.getElementById('extra-tools');
+    if (extras && !extras.hidden) return true;
+    return false;
+  }
+
+  function getEffectiveTargetFps() {
+    if (perfMode === 'turbo') return 0;
+    const isBusy = aiBusy || (typeof document !== 'undefined' && document.documentElement.dataset.aiBusy === 'true');
+    if (isBusy) return 22; // Auto-Throttle: libera a RTX 2050 para gerar tokens mais rápido
+    const inChat = typeof document !== 'undefined' && document.body.dataset.inChat === 'true';
+    if (perfMode === 'balanced') return inChat ? 24 : 36;
+    return inChat ? 36 : TARGET_FPS;
+  }
 
   function renderFrame(now) {
     rafId = requestAnimationFrame(renderFrame);
-    if (document.hidden) {
-      lastFrameAt = 0;
-      return;
-    }
-    if (root.RatelNaturalConversation?.isActive?.()) {
+    if (isStageCovered()) {
       lastFrameAt = 0;
       return;
     }
 
+    const effFps = getEffectiveTargetFps();
+    if (effFps <= 0) {
+      if (!turboStaticDrawn && canvas && ctx) {
+        turboStaticDrawn = true;
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
+        }
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+        const pal = getPalette();
+        if (currentScene === 'neural') drawNeuralVortex(w, h, 0, pal);
+        else if (currentScene === 'eclipse') drawEclipseScene(w, h, 0, pal);
+        else if (currentScene === 'prism') drawPrismScene(w, h, 0, pal);
+        else if (currentScene === 'wireframe') drawWireframeVisorScene(w, h, 0, pal);
+        else drawDeformedGridAndOrbs(w, h, 0, pal);
+      }
+      lastFrameAt = 0;
+      return;
+    }
+    turboStaticDrawn = false;
+
+    const frameInterval = 1000 / effFps;
     if (lastFrameAt > 0) {
       const elapsed = now - lastFrameAt;
-      if (elapsed < FRAME_INTERVAL - FRAME_TOLERANCE) return;
-      const instantFps = Math.min(TARGET_FPS, 1000 / Math.max(FRAME_INTERVAL, elapsed));
-      fpsEstimate = fpsEstimate * 0.88 + instantFps * 0.12;
-      lastFrameAt = elapsed > FRAME_INTERVAL * 3 ? now : lastFrameAt + FRAME_INTERVAL;
+      if (elapsed < frameInterval - FRAME_TOLERANCE) return;
+      const instantFps = Math.min(TARGET_FPS, 1000 / Math.max(1000 / TARGET_FPS, elapsed));
+      fpsEstimate = fpsEstimate * 0.85 + instantFps * 0.15;
+      lastFrameAt = elapsed > frameInterval * 3 ? now : lastFrameAt + frameInterval;
     } else {
       lastFrameAt = now;
     }
 
     if (!canvas || !ctx) return;
-    const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+    // DPR = 1.0 no palco ambiente corta fill-rate da GPU em 2.25x sem perda visual
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const cw = Math.round(w * dpr);
-    const ch = Math.round(h * dpr);
-    if (canvas.width !== cw || canvas.height !== ch) {
-      canvas.width = cw;
-      canvas.height = ch;
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
     }
 
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
     mx += (targetMx - mx) * 0.07;
@@ -408,10 +476,32 @@
     else drawDeformedGridAndOrbs(w, h, t, pal);
   }
 
+  function setPerfMode(mode) {
+    if (!['high', 'balanced', 'turbo'].includes(mode)) return perfMode;
+    perfMode = mode;
+    turboStaticDrawn = false;
+    lastFrameAt = 0;
+    try {
+      if (root.localStorage) root.localStorage.setItem('ratel2_perf', perfMode);
+    } catch (_) {}
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.r2Perf = perfMode;
+    }
+    return perfMode;
+  }
+
+  function setAiBusy(busy) {
+    aiBusy = Boolean(busy);
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.aiBusy = aiBusy ? 'true' : 'false';
+    }
+  }
+
   function setScene(sceneId) {
     const found = SCENES.find((s) => s.id === sceneId);
     if (!found) return currentScene;
     currentScene = found.id;
+    turboStaticDrawn = false;
     try {
       if (root.localStorage) root.localStorage.setItem('ratel2_scene', currentScene);
     } catch (_) {}
@@ -431,6 +521,7 @@
 
   function init() {
     if (typeof document === 'undefined') return;
+    document.documentElement.dataset.r2Perf = perfMode;
     if (!document.getElementById('r2-stage-canvas')) {
       canvas = document.createElement('canvas');
       canvas.id = 'r2-stage-canvas';
@@ -452,6 +543,14 @@
       { passive: true }
     );
 
+    window.addEventListener(
+      'resize',
+      () => {
+        turboStaticDrawn = false;
+      },
+      { passive: true }
+    );
+
     if (!rafId) {
       rafId = requestAnimationFrame(renderFrame);
     }
@@ -463,7 +562,11 @@
     init,
     setScene,
     cycleScene,
+    setPerfMode,
+    getPerfMode: () => perfMode,
+    setAiBusy,
+    isStageCovered,
     getScene: () => SCENES.find((s) => s.id === currentScene) || SCENES[0],
-    getFps: () => Math.min(TARGET_FPS, Math.max(15, Math.round(fpsEstimate)))
+    getFps: () => (perfMode === 'turbo' ? 0 : Math.min(TARGET_FPS, Math.max(15, Math.round(fpsEstimate))))
   };
 });

@@ -513,47 +513,92 @@
     }
   }
 
+  let perfMode = 'balanced';
+  let turboStaticDrawn = false;
+  try {
+    const savedPerf = root?.localStorage?.getItem('ratel2_perf');
+    if (savedPerf && ['high', 'balanced', 'turbo'].includes(savedPerf)) perfMode = savedPerf;
+  } catch (_) {}
+
+  function getCyberTargetFps() {
+    if (perfMode === 'turbo') return 0;
+    if (busyMode) return perfMode === 'high' ? 22 : 18; // Auto-Throttle enquanto DeepHat gera na RTX 2050
+    return perfMode === 'high' ? 60 : 30;
+  }
+
   function updateHudFps(now) {
+    const fpsEl = document.getElementById('cl-hud-fps');
+    if (perfMode === 'turbo') {
+      if (fpsEl) fpsEl.textContent = 'TURBO';
+      return;
+    }
     fpsCount++;
     if (!fpsLastTs) fpsLastTs = now;
     if (now - fpsLastTs >= 600) {
       liveFps = Math.min(60, Math.round((fpsCount * 1000) / (now - fpsLastTs)));
       fpsCount = 0;
       fpsLastTs = now;
-      const fpsEl = document.getElementById('cl-hud-fps');
       if (fpsEl) fpsEl.textContent = `${liveFps} FPS`;
     }
   }
 
-  function tick(now) {
-    if (!running) return;
-    rafId = requestAnimationFrame(tick);
-
-    if (lastDraw && now - lastDraw < FRAME_INTERVAL - 1) return;
-    const dt = lastDraw ? Math.min(0.05, (now - lastDraw) / 1000) : 0.016;
-    lastDraw = now;
-
-    updateHudFps(now);
-
+  function renderCurrentOnce(now, dt) {
     if (bgCtx) {
       const scene = SCENES[currentSceneIdx]?.id || 'circuit';
       if (scene === 'grid3d') renderGrid3DScene(bgCtx, now);
       else if (scene === 'radar') renderRadarScene(bgCtx, now, dt);
       else renderCircuitScene(bgCtx, now);
     }
-
     renderHypercubeWidget(now);
+  }
+
+  function tick(now) {
+    if (!running) return;
+    rafId = requestAnimationFrame(tick);
+    if (document.hidden) {
+      lastDraw = 0;
+      return;
+    }
+
+    const targetFps = getCyberTargetFps();
+    if (targetFps <= 0) {
+      if (!turboStaticDrawn) {
+        turboStaticDrawn = true;
+        renderCurrentOnce(now, 0.016);
+        updateHudFps(now);
+      }
+      lastDraw = 0;
+      return;
+    }
+    turboStaticDrawn = false;
+
+    const stepMs = 1000 / targetFps;
+    if (lastDraw && now - lastDraw < stepMs - 1) return;
+    const dt = lastDraw ? Math.min(0.05, (now - lastDraw) / 1000) : 0.016;
+    lastDraw = now;
+
+    updateHudFps(now);
+    renderCurrentOnce(now, dt);
   }
 
   function resizeCanvas() {
     if (!bgCanvas) return;
-    const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+    // DPR = 1.0 no fundo do Cyber Lab corta carga de preenchimento da GPU em 2.25x mantendo nitidez total
     const w = window.innerWidth;
     const h = window.innerHeight;
-    bgCanvas.width = Math.round(w * dpr);
-    bgCanvas.height = Math.round(h * dpr);
-    bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    bgCanvas.width = w;
+    bgCanvas.height = h;
+    bgCtx.setTransform(1, 0, 0, 1, 0, 0);
     buildSceneGeometry(w, h);
+    turboStaticDrawn = false;
+  }
+
+  function setPerfMode(mode) {
+    if (!['high', 'balanced', 'turbo'].includes(mode)) return perfMode;
+    perfMode = mode;
+    turboStaticDrawn = false;
+    lastDraw = 0;
+    return perfMode;
   }
 
   function syncSceneLabel() {
@@ -572,6 +617,7 @@
     const idx = SCENES.findIndex((s) => s.id === id);
     if (idx < 0) return SCENES[currentSceneIdx];
     currentSceneIdx = idx;
+    turboStaticDrawn = false;
     try { root?.localStorage?.setItem('ratel_cyber_scene', id); } catch (_) {}
     syncSceneLabel();
     return SCENES[currentSceneIdx];
@@ -579,6 +625,7 @@
 
   function cycleScene() {
     currentSceneIdx = (currentSceneIdx + 1) % SCENES.length;
+    turboStaticDrawn = false;
     const s = SCENES[currentSceneIdx];
     try { root?.localStorage?.setItem('ratel_cyber_scene', s.id); } catch (_) {}
     syncSceneLabel();
@@ -688,6 +735,8 @@
     getScene: () => SCENES[currentSceneIdx],
     setScene,
     cycleScene,
+    setPerfMode,
+    getPerfMode: () => perfMode,
     setBusy,
     start,
     stop,

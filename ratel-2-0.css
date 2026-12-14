@@ -360,22 +360,28 @@ body[data-ratel2="true"] .ratel-ambient-bg {
   display: none !important;
 }
 
-/* Eclipse Corona CSS complementar atrás da Logo no Hero quando cenário = eclipse */
+/* Eclipse Corona CSS complementar atrás da Logo no Hero quando cenário = eclipse
+   Otimizado: rotaciona via GPU transform puro (sem re-rasterizar conic-gradient + blur(42px) a cada frame) */
 body[data-ratel2="true"][data-r2-scene="eclipse"] .main.hero .hh {
   position: relative;
+}
+
+@keyframes r2-eclipse-rotate {
+  from { transform: translateX(-50%) rotate(0deg); }
+  to { transform: translateX(-50%) rotate(360deg); }
 }
 
 body[data-ratel2="true"][data-r2-scene="eclipse"] .main.hero .hh::before {
   content: '';
   position: absolute;
-  top: -70px;
+  top: -64px;
   left: 50%;
-  width: 340px;
-  height: 340px;
+  width: 310px;
+  height: 310px;
   transform: translateX(-50%);
+  will-change: transform;
   border-radius: 50%;
   background: conic-gradient(
-    from var(--beam-angle, 0deg),
     #38bdf8,
     #34d399,
     #f59e0b,
@@ -384,11 +390,11 @@ body[data-ratel2="true"][data-r2-scene="eclipse"] .main.hero .hh::before {
     #6366f1,
     #38bdf8
   );
-  filter: blur(42px);
-  opacity: 0.42;
+  filter: blur(26px);
+  opacity: 0.38;
   pointer-events: none;
   z-index: -1;
-  animation: ratel-beam-spin 11s linear infinite;
+  animation: r2-eclipse-rotate 14s linear infinite;
 }
 
 body[data-ratel2="true"] .main.hero .hh #hl {
@@ -505,8 +511,8 @@ body[data-ratel2="true"] .comp {
   box-shadow:
     0 18px 48px rgba(0, 0, 0, 0.42),
     0 0 0 1px rgba(255, 255, 255, 0.06) inset;
-  backdrop-filter: blur(22px) saturate(160%);
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  backdrop-filter: blur(12px) saturate(130%);
+  -webkit-backdrop-filter: blur(12px) saturate(130%);
 }
 
 .r2-dock-sep {
@@ -1003,6 +1009,58 @@ body[data-ratel2="true"] #as-scene .as-room {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* Perfis de Desempenho no HUD (Equilibrado / Turbo / Alto) */
+.r2-perf-toggle[data-perf="balanced"] {
+  color: #fbbf24;
+  border-color: rgba(251, 191, 36, 0.36);
+  background: rgba(251, 191, 36, 0.1);
+}
+
+.r2-perf-toggle[data-perf="turbo"] {
+  color: #4ade80;
+  border-color: rgba(74, 222, 128, 0.46);
+  background: rgba(34, 197, 94, 0.14);
+}
+
+.r2-perf-toggle[data-perf="high"] {
+  color: #d8b4fe;
+  border-color: rgba(192, 132, 252, 0.44);
+  background: rgba(168, 85, 247, 0.14);
+}
+
+/* Modo Equilibrado: remove re-blur contínuo em painéis grandes de scroll mantendo o visual vidro fosco */
+:root[data-r2-perf="balanced"] .r2-dock,
+:root[data-r2-perf="balanced"] .comp,
+:root[data-r2-perf="balanced"] .cl-chat-panel,
+:root[data-r2-perf="balanced"] .cl-card {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* Modo Turbo: zero blur contínuo e pausa animações CSS pesadas para 100% da RTX 2050 ir para a IA */
+:root[data-r2-perf="turbo"] .r2-dock,
+:root[data-r2-perf="turbo"] .comp,
+:root[data-r2-perf="turbo"] header.top,
+:root[data-r2-perf="turbo"] .cl-island,
+:root[data-r2-perf="turbo"] .cl-chat-panel,
+:root[data-r2-perf="turbo"] .cl-card {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+:root[data-r2-perf="turbo"] .main.hero .hh::before,
+:root[data-r2-perf="turbo"] .cl-beam-box::before,
+:root[data-r2-perf="turbo"] .cl-brand-ring,
+:root[data-r2-perf="turbo"] .cl-radar-sweep,
+:root[data-r2-perf="turbo"] .cl-beam-dot {
+  animation: none !important;
+}
+
+/* Auto-Throttle durante geração da IA: pausa rotação da corona Eclipse para não competir com a GPU */
+:root[data-ai-busy="true"] .main.hero .hh::before {
+  animation-play-state: paused !important;
 }
 
 /* --------------------------------------------------------------------------

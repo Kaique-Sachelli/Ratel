@@ -1685,6 +1685,9 @@ function notifyChatCompletion(c, { title, sender, message, type = 'info', iconTe
 const sync = () => {
   const sendBtn = $('#send');
   if (!sendBtn) return;
+  window.RatelScenes2?.setAiBusy?.(busy);
+  const compEl = document.querySelector('.comp');
+  if (compEl) compEl.dataset.busy = busy ? 'true' : 'false';
   renderTokenMeter();
   if (busy) {
     sendBtn.disabled = false;
