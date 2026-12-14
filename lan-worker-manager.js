@@ -63,85 +63,289 @@ function buildCompanionDashboardHtml(pin) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-<title>Ratel · Monitor Mobile (Celular 2)</title>
+<title>Ratel · Monitor Mobile</title>
 <style>
-  * { box-sizing: border-box; }
-  body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #09080d; color: #f3efe9; padding: 16px; }
-  .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
-  .head h1 { margin: 0; font-size: 18px; color: #fbbf24; }
-  .badge { font-size: 11px; padding: 4px 10px; border-radius: 999px; background: rgba(34,197,94,0.16); color: #86efac; border: 1px solid rgba(34,197,94,0.4); }
-  .card { background: #14121d; border: 1px solid rgba(255,255,255,0.1); border-radius: 16px; padding: 15px; margin-bottom: 12px; }
-  .card h2 { margin: 0 0 8px; font-size: 14px; color: #fff; }
-  .bar { height: 10px; background: rgba(255,255,255,0.08); border-radius: 999px; overflow: hidden; margin: 8px 0; }
-  .fill { height: 100%; background: linear-gradient(90deg, #22c55e, #e8a317); transition: width 300ms ease; }
-  .sub { font-size: 12.5px; color: #afa7ba; line-height: 1.45; }
-  .btn { width: 100%; margin-top: 10px; padding: 12px; border-radius: 12px; border: 0; font-weight: 700; font-size: 14px; background: #e8a317; color: #14110f; cursor: pointer; }
-  .btn:active { transform: scale(0.98); }
-  .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 8px; }
-  .stat { background: rgba(255,255,255,0.04); padding: 10px; border-radius: 10px; text-align: center; }
-  .stat strong { display: block; font-size: 18px; color: #fbbf24; }
-  .stat span { font-size: 11px; color: #aaa; }
+  :root {
+    --bg: #07060c;
+    --card: #110f1a;
+    --card-2: #161324;
+    --tile: #0d0b15;
+    --bd: #252037;
+    --gold: #f59e0b;
+    --gold-2: #d97706;
+    --green: #22c55e;
+    --green-soft: #86efac;
+    --purple: #a78bfa;
+    --coral: #f43f5e;
+    --tx: #f5f2fa;
+    --muted: #9e95b5;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--tx);
+    padding: 14px;
+  }
+  .wrap { max-width: 520px; margin: 0 auto; }
+  .head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .brand { display: flex; flex-direction: column; gap: 2px; }
+  .brand strong { font-size: 15px; letter-spacing: .04em; color: var(--tx); }
+  .brand span { font: 600 10.5px/1 ui-monospace, monospace; letter-spacing: .08em; color: var(--muted); }
+  .live-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font: 700 10.5px/1 ui-monospace, monospace;
+    padding: 6px 10px;
+    border-radius: 999px;
+    background: #0f241a;
+    color: var(--green-soft);
+    border: 1px solid #22c55e;
+  }
+  .live-pill i {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--green);
+    display: inline-block;
+  }
+  .card {
+    background: linear-gradient(155deg, var(--card-2), var(--card));
+    border: 1px solid var(--bd);
+    border-radius: 18px;
+    padding: 15px;
+    margin-bottom: 12px;
+  }
+  .eyebrow {
+    font: 700 10px/1 ui-monospace, monospace;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: var(--gold);
+    margin: 0 0 10px;
+  }
+  .eyebrow.purple { color: var(--purple); }
+  .ram-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .ram-pct {
+    font-size: 32px;
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -.02em;
+    color: var(--tx);
+  }
+  .ram-meta {
+    font: 600 11.5px/1.3 ui-monospace, monospace;
+    color: var(--muted);
+    text-align: right;
+  }
+  .bar {
+    height: 10px;
+    background: #1d192b;
+    border: 1px solid #2b2440;
+    border-radius: 999px;
+    overflow: hidden;
+    margin: 10px 0 12px;
+  }
+  .fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #22c55e, #f59e0b);
+    transition: width 260ms ease;
+  }
+  .fill.warn { background: linear-gradient(90deg, #f59e0b, #fb923c); }
+  .fill.hot { background: linear-gradient(90deg, #fb7185, #f43f5e); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .chip {
+    font: 600 11px/1.2 ui-monospace, monospace;
+    padding: 5px 9px;
+    border-radius: 8px;
+    background: var(--tile);
+    border: 1px solid #241f35;
+    color: #d7d0e8;
+  }
+  .chip.gpu { border-color: #3f3164; color: #ddd6fe; }
+  .btn {
+    width: 100%;
+    padding: 13px 14px;
+    border-radius: 13px;
+    border: 0;
+    font-weight: 800;
+    font-size: 13.5px;
+    background: linear-gradient(135deg, var(--gold), var(--gold-2));
+    color: #14100b;
+    cursor: pointer;
+  }
+  .btn:active { opacity: .88; transform: scale(0.99); }
+  .worker-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .worker-status {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--tx);
+  }
+  .worker-ping {
+    font: 700 10.5px/1 ui-monospace, monospace;
+    padding: 4px 8px;
+    border-radius: 999px;
+    background: #1d182b;
+    color: var(--muted);
+    border: 1px solid #2e2644;
+  }
+  .worker-ping.on {
+    background: #0f241a;
+    color: var(--green-soft);
+    border-color: #22c55e;
+  }
+  .sub { font-size: 12px; color: var(--muted); line-height: 1.45; }
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .stat {
+    background: var(--tile);
+    border: 1px solid #221d33;
+    padding: 11px 6px;
+    border-radius: 13px;
+    text-align: center;
+  }
+  .stat strong {
+    display: block;
+    font-size: 20px;
+    font-weight: 800;
+    color: var(--gold);
+    margin-bottom: 2px;
+  }
+  .stat.green strong { color: var(--green-soft); }
+  .stat.purple strong { color: var(--purple); }
+  .stat span { font-size: 10.5px; color: var(--muted); display: block; }
+  .foot {
+    text-align: center;
+    font: 600 10.5px/1.3 ui-monospace, monospace;
+    color: #6b6380;
+    margin-top: 6px;
+  }
 </style>
 </head>
 <body>
+<div class="wrap">
   <div class="head">
-    <h1>🦡 Ratel · Monitor Mobile</h1>
-    <span class="badge" id="live">AO VIVO</span>
+    <div class="brand">
+      <strong>MONITOR DO PC</strong>
+      <span>TELEMETRIA AO VIVO · MODO LEVE</span>
+    </div>
+    <span class="live-pill" id="live"><i></i>AO VIVO</span>
   </div>
 
   <div class="card">
-    <h2>💾 Memória RAM &amp; GPU do PC</h2>
-    <div class="bar"><div class="fill" id="ram-fill" style="width:0%"></div></div>
-    <div class="sub" id="ram-info">Conectando ao Ratel…</div>
+    <div class="eyebrow">MEMÓRIA RAM &amp; GPU DO NOTEBOOK</div>
+    <div class="ram-row">
+      <span class="ram-pct" id="ram-pct">--%</span>
+      <span class="ram-meta" id="ram-meta">Conectando ao Ratel…</span>
+    </div>
+    <div class="bar"><div class="fill" id="ram-fill"></div></div>
+    <div class="chips">
+      <span class="chip" id="ram-free">Livres: -- GB</span>
+      <span class="chip gpu" id="gpu-models">GPU: livre</span>
+    </div>
     <button class="btn" id="btn-unload">🧹 Liberar RAM / VRAM do PC Agora</button>
   </div>
 
   <div class="card">
-    <h2>📱 Celular 1 (IA Auxiliar na LAN)</h2>
-    <div class="sub" id="worker-info">Verificando…</div>
+    <div class="eyebrow purple">CELULAR 1 · PROCESSAMENTO FORA DO PC</div>
+    <div class="worker-head">
+      <span class="worker-status" id="worker-info">Verificando nó auxiliar…</span>
+      <span class="worker-ping" id="worker-ping">STANDBY</span>
+    </div>
+    <div class="sub" id="worker-url">Aguardando status do túnel USB/LAN.</div>
     <div class="stats">
-      <div class="stat"><strong id="st-cp">0</strong><span>Checkpoints no Celular</span></div>
-      <div class="stat"><strong id="st-mem">0</strong><span>Memórias no Celular</span></div>
+      <div class="stat"><strong id="st-cp">0</strong><span>Checkpoints</span></div>
+      <div class="stat green"><strong id="st-mem">0</strong><span>Memórias</span></div>
+      <div class="stat purple"><strong id="st-dir">0</strong><span>Diretor IA</span></div>
     </div>
   </div>
 
-  <script>
-    const PIN = ${JSON.stringify(pin)};
-    async function api(path, opts) {
-      const sep = path.includes('?') ? '&' : '?';
-      const r = await fetch(path + sep + 'pin=' + encodeURIComponent(PIN), opts);
-      return r.json();
-    }
-    async function refresh() {
-      try {
-        const d = await api('/api/status');
-        if (d.resources && d.resources.ram) {
-          const r = d.resources.ram;
-          document.getElementById('ram-fill').style.width = r.usedPct + '%';
-          const mods = (d.resources.runningModels || []).join(', ') || 'Nenhum modelo preso na VRAM';
-          document.getElementById('ram-info').textContent =
-            r.usedGb + ' GB / ' + r.totalGb + ' GB (' + r.usedPct + '%) · ' + r.freeGb + ' GB livres · GPU: ' + mods;
+  <div class="foot" id="last-sync">Sincronização econômica a cada 3,5 s</div>
+</div>
+
+<script>
+  const PIN = ${JSON.stringify(pin)};
+  async function api(path, opts) {
+    const sep = path.includes('?') ? '&' : '?';
+    const r = await fetch(path + sep + 'pin=' + encodeURIComponent(PIN), opts);
+    return r.json();
+  }
+  async function refresh() {
+    if (document.hidden) return;
+    try {
+      const d = await api('/api/status');
+      if (d.resources && d.resources.ram) {
+        const r = d.resources.ram;
+        const pct = Math.max(0, Math.min(100, Number(r.usedPct) || 0));
+        document.getElementById('ram-pct').textContent = pct + '%';
+        document.getElementById('ram-meta').textContent = r.usedGb + ' / ' + r.totalGb + ' GB usados';
+        document.getElementById('ram-free').textContent = 'Livres: ' + r.freeGb + ' GB';
+        const fill = document.getElementById('ram-fill');
+        fill.style.width = pct + '%';
+        fill.className = 'fill' + (pct >= 85 ? ' hot' : (pct >= 70 ? ' warn' : ''));
+        const mods = (d.resources.runningModels || []).join(', ') || 'livre';
+        document.getElementById('gpu-models').textContent = 'GPU: ' + mods;
+      }
+      if (d.worker) {
+        const w = d.worker;
+        const ping = document.getElementById('worker-ping');
+        if (w.enabled && w.url && w.lastHealth?.online) {
+          document.getElementById('worker-info').textContent = '🟢 Celular 1 Online';
+          ping.textContent = (w.lastHealth.latencyMs || 1) + ' ms';
+          ping.className = 'worker-ping on';
+          document.getElementById('worker-url').textContent = 'Endpoint ativo: ' + w.url;
+        } else if (w.enabled && w.url) {
+          document.getElementById('worker-info').textContent = '🟡 Aguardando Celular 1';
+          ping.textContent = 'OFFLINE';
+          ping.className = 'worker-ping';
+          document.getElementById('worker-url').textContent = 'Destino: ' + w.url;
+        } else {
+          document.getElementById('worker-info').textContent = 'Desativado no Ratel PC';
+          ping.textContent = 'OFF';
+          ping.className = 'worker-ping';
+          document.getElementById('worker-url').textContent = 'Ative no Gerenciador de Contexto do PC.';
         }
-        if (d.worker) {
-          const w = d.worker;
-          document.getElementById('worker-info').textContent = w.enabled && w.url
-            ? (w.lastHealth?.online ? '🟢 Online (' + w.lastHealth.latencyMs + ' ms) · ' + w.url : '🔴 Offline ou aguardando · ' + w.url)
-            : 'Desativado nas configurações do Ratel.';
-          document.getElementById('st-cp').textContent = String(w.stats?.checkpointsOffloaded || 0);
-          document.getElementById('st-mem').textContent = String(w.stats?.memoriesOffloaded || 0);
-        }
-      } catch (e) {}
-    }
-    document.getElementById('btn-unload').onclick = async () => {
-      const b = document.getElementById('btn-unload');
-      b.textContent = 'Liberando…';
-      await api('/api/unload', { method: 'POST' });
-      b.textContent = '✅ RAM / VRAM liberadas!';
-      setTimeout(() => { b.textContent = '🧹 Liberar RAM / VRAM do PC Agora'; refresh(); }, 1500);
-    };
-    refresh();
-    setInterval(refresh, 3000);
-  </script>
+        document.getElementById('st-cp').textContent = String(w.stats?.checkpointsOffloaded || 0);
+        document.getElementById('st-mem').textContent = String(w.stats?.memoriesOffloaded || 0);
+        document.getElementById('st-dir').textContent = String(w.stats?.directorOffloaded || 0);
+      }
+      const now = new Date();
+      document.getElementById('last-sync').textContent = 'Atualizado às ' + now.toLocaleTimeString('pt-BR');
+    } catch (e) {}
+  }
+  document.getElementById('btn-unload').onclick = async () => {
+    const b = document.getElementById('btn-unload');
+    b.textContent = 'Liberando memória…';
+    await api('/api/unload', { method: 'POST' });
+    b.textContent = '✅ RAM / VRAM liberadas!';
+    setTimeout(() => { b.textContent = '🧹 Liberar RAM / VRAM do PC Agora'; refresh(); }, 1500);
+  };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+  refresh();
+  setInterval(refresh, 3500);
+</script>
 </body>
 </html>`;
 }
