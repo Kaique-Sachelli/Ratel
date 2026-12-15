@@ -50,8 +50,102 @@ const RECOMMENDED_FORGE_MODELS = [
     category: 'Anime / Jogos / Ilustração 2.5D',
     description: 'Modelo profissional para arte estilo anime, cenas de ação vibrantes, efeitos de energia e conceitos visuais.',
     url: 'https://huggingface.co/Meina/MeinaMix/resolve/main/Meina%20V11%20-%20baked%20VAE.safetensors'
+  },
+  {
+    id: 'flux1-dev-bnb-nf4-v2',
+    name: 'FLUX.1 Dev NF4 v2 (12B Quantizado)',
+    filename: 'flux1-dev-bnb-nf4-v2.safetensors',
+    sizeLabel: '11,22 GB · Flux 12B NF4 Tudo-em-1',
+    vramLabel: 'CFG 1.0 Auto · Híbrido GPU+RAM',
+    category: 'Ultra Fidelidade / Texto na Imagem',
+    description: 'Modelo Flux 12B quantizado oficial do Forge com VAE/CLIP/T5 embutidos. O Ratel ajusta automaticamente CFG 1.0, Distilled CFG 3.5 e Euler/Simple.',
+    url: 'https://huggingface.co/lllyasviel/flux1-dev-bnb-nf4/resolve/main/flux1-dev-bnb-nf4-v2.safetensors'
   }
 ];
+
+function isFluxCheckpoint(modelName) {
+  const s = String(modelName || '').toLowerCase();
+  return /flux|bnb-nf4|nf4-v2/.test(s);
+}
+
+/**
+ * Monta o payload de /sdapi/v1/txt2img adaptando automaticamente SD 1.5 vs FLUX (NF4 / GGUF).
+ * Flux exige cfg_scale=1, distilled_cfg_scale=3.5 (ou 1.0 no schnell), Euler/Simple e sem Hires.fix em 4GB VRAM.
+ */
+function buildForgeTxt2ImgProfile({
+  checkpoint = '',
+  prompt = '',
+  weightedPrompt = '',
+  negativePrompt = '',
+  width = 512,
+  height = 512,
+  steps = 20,
+  cfgScale = 7,
+  isPro = false,
+  hrScale = 1.5,
+  secondPassSteps = 12,
+  seed = -1
+} = {}) {
+  const isFlux = isFluxCheckpoint(checkpoint);
+  const isSchnell = /schnell/i.test(String(checkpoint || ''));
+
+  if (isFlux) {
+    const fluxSteps = isSchnell ? 4 : Math.max(12, Math.min(24, Number(steps) || 20));
+    return {
+      isFlux: true,
+      isSchnell,
+      samplerLabel: 'Euler · Simple (Flux Auto)',
+      reqBody: {
+        prompt: String(prompt || weightedPrompt || '').trim(),
+        negative_prompt: '',
+        width,
+        height,
+        steps: fluxSteps,
+        cfg_scale: 1,
+        distilled_cfg_scale: isSchnell ? 1 : 3.5,
+        sampler_name: 'Euler',
+        scheduler: 'Simple',
+        batch_size: 1,
+        n_iter: 1,
+        seed: typeof seed === 'number' ? seed : -1,
+        enable_hr: false
+      }
+    };
+  }
+
+  return {
+    isFlux: false,
+    isSchnell: false,
+    samplerLabel: isPro ? 'DPM++ 2M Karras' : 'Euler',
+    reqBody: {
+      prompt: weightedPrompt || prompt,
+      negative_prompt: negativePrompt,
+      width,
+      height,
+      steps,
+      cfg_scale: isPro ? 7.5 : Number(cfgScale) || 7,
+      batch_size: 1,
+      n_iter: 1,
+      seed: typeof seed === 'number' ? seed : -1,
+      enable_hr: Boolean(isPro),
+      hr_checkpoint_name: 'Use same checkpoint',
+      hr_additional_modules: ['Use same choices'],
+      ...(isPro
+        ? {
+            sampler_name: 'DPM++ 2M',
+            scheduler: 'Karras',
+            hr_scale: hrScale,
+            hr_upscaler: 'Latent (bicubic antialiased)',
+            hr_second_pass_steps: secondPassSteps,
+            denoising_strength: 0.45,
+            hr_sampler_name: 'DPM++ 2M',
+            hr_scheduler: 'Karras',
+            hr_cfg: 7.5
+          }
+        : {})
+    }
+  };
+}
 
 function findPythonExe() {
   const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
@@ -452,7 +546,7 @@ function registerForgeModelManager({ ipcMain, findForgeInstall, getDefaultForgeH
       if (fs.existsSync(dir)) {
         const entries = fs.readdirSync(dir, { withFileTypes: true });
         for (const e of entries) {
-          if (e.isFile() && /\.(safetensors|ckpt)$/i.test(e.name)) {
+          if (e.isFile() && /\.(safetensors|ckpt|gguf)$/i.test(e.name)) {
             const fullPath = path.join(dir, e.name);
             const st = fs.statSync(fullPath);
             installed.push({
@@ -460,7 +554,8 @@ function registerForgeModelManager({ ipcMain, findForgeInstall, getDefaultForgeH
               path: fullPath,
               size: st.size,
               modifiedAt: st.mtime.toISOString(),
-              isBaseV15: /v1-5-pruned/i.test(e.name)
+              isBaseV15: /v1-5-pruned/i.test(e.name),
+              isFlux: isFluxCheckpoint(e.name)
             });
           }
         }
@@ -640,6 +735,8 @@ function registerForgeModelManager({ ipcMain, findForgeInstall, getDefaultForgeH
 
 module.exports = {
   RECOMMENDED_FORGE_MODELS,
+  isFluxCheckpoint,
+  buildForgeTxt2ImgProfile,
   findPythonExe,
   buildWeightedStage1Prompt,
   applySmartDetailFilter,

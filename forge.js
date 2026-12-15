@@ -104,6 +104,7 @@
     steps = 20,
     cfgScale = 7,
     seed = -1,
+    anonymous = false,
     ollamaHost,
     onStatus,
     onDone,
@@ -125,7 +126,8 @@
           height,
           steps,
           cfgScale,
-          seed
+          seed,
+          anonymous: Boolean(anonymous)
         },
         {
           onStatus: (statusObj) => {

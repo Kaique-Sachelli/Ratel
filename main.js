@@ -17,11 +17,26 @@ const { UsbBridgeManager } = require('./usb-bridge');
 const {
   buildWeightedStage1Prompt,
   runThreeStageImagePipeline,
+  isFluxCheckpoint,
+  buildForgeTxt2ImgProfile,
   registerForgeModelManager
 } = require('./image-quality-pipeline');
 
 const DEFAULT_HOST = 'http://127.0.0.1:11434';
 const DEFAULT_FORGE_HOST = 'http://127.0.0.1:7860';
+const ANON_MEDIA_DIR = path.join(os.tmpdir(), 'ratel-anon-media');
+
+function purgeAnonMediaDir() {
+  let removed = 0;
+  try {
+    if (fs.existsSync(ANON_MEDIA_DIR)) {
+      const entries = fs.readdirSync(ANON_MEDIA_DIR);
+      removed = entries.length;
+      fs.rmSync(ANON_MEDIA_DIR, { recursive: true, force: true });
+    }
+  } catch (_) {}
+  return { ok: true, removed };
+}
 const llamaEngine = new LlamaEngine({ rootDir: __dirname });
 const activeStreams = new Map();
 const activePulls = new Map();
@@ -1226,8 +1241,8 @@ ipcMain.handle('forge:check', async (_event, { host: customHost, forgeDir } = {}
   for (const host of candidates) {
     try {
       const res = await fetchJsonWithTimeout(`${host}/sdapi/v1/sd-models`, 2800);
-      if (res.ok) {
-        const modelsRaw = await res.json();
+      if (res.ok || res.status === 500) {
+        const modelsRaw = res.ok ? await res.json().catch(() => []) : [];
         const models = Array.isArray(modelsRaw)
           ? modelsRaw.map((m) => ({
               title: m.title || m.model_name || 'Stable Diffusion',
@@ -1408,8 +1423,10 @@ ipcMain.on('forge:txt2img', async (event, payload) => {
     height = 512,
     steps = 20,
     cfgScale = 7,
-    seed = -1
+    seed = -1,
+    anonymous = false
   } = payload || {};
+  const isAnonymous = Boolean(anonymous);
   const isPro = qualityMode === 'pro';
   const baseWidth = Number(width) || 512;
   const baseHeight = Number(height) || 512;
@@ -1545,35 +1562,40 @@ ipcMain.on('forge:txt2img', async (event, payload) => {
     } catch (_) {}
   }, 500);
 
-  const stage1WeightedPrompt = buildWeightedStage1Prompt(prepared.prompt, prompt);
+  // Consulta checkpoint ativo no Forge para detectar Flux automaticamente (CFG 1.0 + Distilled 3.5 + Euler/Simple)
+  let activeCheckpointName = '';
+  try {
+    const optRes = await fetch(`${prepared.host}/sdapi/v1/options`, { signal: AbortSignal.timeout(2000) });
+    if (optRes.ok) {
+      const optJson = await optRes.json();
+      activeCheckpointName = String(optJson?.sd_model_checkpoint || '');
+    }
+  } catch (_) {}
 
-  const reqBody = {
-    prompt: stage1WeightedPrompt,
-    negative_prompt: prepared.negativePrompt,
+  const stage1WeightedPrompt = buildWeightedStage1Prompt(prepared.prompt, prompt);
+  const forgeProfile = buildForgeTxt2ImgProfile({
+    checkpoint: activeCheckpointName,
+    prompt: prepared.prompt,
+    weightedPrompt: stage1WeightedPrompt,
+    negativePrompt: prepared.negativePrompt,
     width: baseWidth,
     height: baseHeight,
     steps: firstPassSteps,
-    cfg_scale: isPro ? 7.5 : Number(cfgScale) || 7,
-    batch_size: 1,
-    n_iter: 1,
-    seed: typeof seed === 'number' ? seed : -1,
-    enable_hr: Boolean(isPro),
-    hr_checkpoint_name: 'Use same checkpoint',
-    hr_additional_modules: ['Use same choices'],
-    ...(isPro
-      ? {
-          sampler_name: 'DPM++ 2M',
-          scheduler: 'Karras',
-          hr_scale: hrScale,
-          hr_upscaler: 'Latent (bicubic antialiased)',
-          hr_second_pass_steps: secondPassSteps,
-          denoising_strength: 0.45,
-          hr_sampler_name: 'DPM++ 2M',
-          hr_scheduler: 'Karras',
-          hr_cfg: 7.5
-        }
-      : {})
-  };
+    cfgScale,
+    isPro,
+    hrScale,
+    secondPassSteps,
+    seed
+  });
+  const reqBody = forgeProfile.reqBody;
+
+  if (forgeProfile.isFlux) {
+    sendEvent('forge:status', {
+      state: 'Modo Flux Ativo',
+      progress: 4,
+      detail: `⚡ Flux detectado (${activeCheckpointName.split(' ')[0]}) · CFG 1.0 · Distilled ${reqBody.distilled_cfg_scale} · ${reqBody.steps} passos`
+    });
+  }
 
   let res = null;
   let lastErr = null;
@@ -1652,12 +1674,14 @@ ipcMain.on('forge:txt2img', async (event, payload) => {
     });
 
     const finalImageB64 = (pipelineResult && pipelineResult.imageBase64) || cleanB64;
-    const outDir = path.join(app.getPath('userData'), 'generated-images');
+    const outDir = isAnonymous ? ANON_MEDIA_DIR : path.join(app.getPath('userData'), 'generated-images');
     if (!fs.existsSync(outDir)) {
       fs.mkdirSync(outDir, { recursive: true });
     }
 
-    const fileName = `ratel-sd-${Date.now()}.png`;
+    const fileName = isAnonymous
+      ? `anon-img-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}.png`
+      : `ratel-sd-${Date.now()}.png`;
     const filePath = path.join(outDir, fileName);
     fs.writeFileSync(filePath, Buffer.from(finalImageB64, 'base64'));
 
@@ -1674,8 +1698,10 @@ ipcMain.on('forge:txt2img', async (event, payload) => {
     // Etapa 3: Concluído (retorna caminho do arquivo, pedido, modelo, verificação e parâmetros)
     sendEvent('forge:done', {
       state: 'Concluído',
+      anonymous: isAnonymous,
       filePath,
       fileUrl: pathToFileURL(filePath).href,
+      dataUrl: isAnonymous ? `data:image/png;base64,${finalImageB64}` : undefined,
       prompt: reqBody.prompt,
       originalPrompt: prepared.originalPrompt,
       optimization: prepared.optimization,
@@ -1697,7 +1723,7 @@ ipcMain.on('forge:txt2img', async (event, payload) => {
         hrSteps: secondPassSteps,
         qualityMode: isPro ? 'pro' : 'comum',
         passes: isPro ? 3 : 2,
-        sampler: isPro ? 'DPM++ 2M Karras' : 'Euler',
+        sampler: forgeProfile.samplerLabel || (isPro ? 'DPM++ 2M Karras' : 'Euler'),
         cfg_scale: reqBody.cfg_scale,
         batch_size: 1,
         n_iter: 1,
@@ -2865,7 +2891,10 @@ ipcMain.handle('voice:synthesize-neural', async (_event, payload = {}) => {
   });
 });
 
+ipcMain.handle('anon-media:purge', () => purgeAnonMediaDir());
+
 app.on('before-quit', () => {
+  purgeAnonMediaDir();
   if (neuralTtsProc && neuralTtsProc.pid) {
     killProcessTree(neuralTtsProc.pid);
     neuralTtsProc = null;

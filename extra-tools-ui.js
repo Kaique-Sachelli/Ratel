@@ -43,6 +43,67 @@
   let videoGenerating = false;
   let videoSeq = 0;
   let activeForgeDownloadId = null;
+  let etAnonMode = false;
+  let onAnonImageCleanup = null;
+  let onAnonImageHistoryRefresh = null;
+
+  async function purgeAnonMediaSession({ silent = false } = {}) {
+    try {
+      await api?.purgeAnonMedia?.();
+    } catch (_) {}
+    if (el('et-img-prompt')) el('et-img-prompt').value = '';
+    if (el('et-vid-prompt')) el('et-vid-prompt').value = '';
+    if (el('et-img-chat-input')) el('et-img-chat-input').value = '';
+    if (el('et-vid-chat-input')) el('et-vid-chat-input').value = '';
+    if (el('et-img-chat-feed')) {
+      el('et-img-chat-feed').innerHTML = '<div class="et-director-msg bot"><strong>Ratel Diretor de Arte</strong><p>🕶️ Sessão anônima limpa. Nenhum prompt ou imagem anterior foi mantido.</p></div>';
+    }
+    if (el('et-vid-chat-feed')) {
+      el('et-vid-chat-feed').innerHTML = '<div class="et-director-msg bot"><strong>Ratel Diretor</strong><p>🕶️ Sessão anônima limpa. Nenhum roteiro ou vídeo anterior foi mantido.</p></div>';
+    }
+    discardVideoResult(true);
+    clearVideoImages(true);
+    if (typeof onAnonImageCleanup === 'function') onAnonImageCleanup();
+    if (!silent) {
+      notify('🧹 Rastros anônimos apagados do disco e da memória.', { title: '🕶️ Sessão Anônima Limpa' });
+    }
+  }
+
+  function setMediaAnonymousMode(enabled, { silent = false, purgeOnDisable = true } = {}) {
+    const next = Boolean(enabled);
+    const wasOn = etAnonMode;
+    etAnonMode = next;
+
+    const host = el('extra-tools');
+    if (host) host.dataset.etAnon = etAnonMode ? 'true' : 'false';
+
+    const topBtn = el('et-anon-toggle');
+    if (topBtn) {
+      topBtn.classList.toggle('on', etAnonMode);
+      topBtn.setAttribute('aria-pressed', String(etAnonMode));
+      topBtn.textContent = etAnonMode ? '🕶️ Anônimo ON' : '🕶️ Anônimo';
+    }
+
+    document.querySelectorAll('[data-et-anon-trigger]').forEach((btn) => {
+      const isVid = Boolean(btn.closest('#et-sec-video'));
+      btn.textContent = etAnonMode
+        ? (isVid ? '🕶️ Vídeo Anônimo: ON' : '🕶️ Imagem Anônima: ON')
+        : (isVid ? '🕶️ Vídeo Anônimo' : '🕶️ Imagem Anônima');
+    });
+
+    if (el('et-vid-anon-banner')) el('et-vid-anon-banner').hidden = !etAnonMode;
+    if (el('et-img-anon-banner')) el('et-img-anon-banner').hidden = !etAnonMode;
+
+    renderVideoHistory();
+    if (typeof onAnonImageHistoryRefresh === 'function') onAnonImageHistoryRefresh();
+
+    if (wasOn && !etAnonMode && purgeOnDisable) {
+      purgeAnonMediaSession({ silent: true });
+      if (!silent) notify('Modo Anônimo desativado e arquivos temporários apagados.', { title: '🕶️ Modo Anônimo' });
+    } else if (!wasOn && etAnonMode && !silent) {
+      notify('🕶️ Geração Anônima ativada: zero histórico salvo e arquivos apagados ao sair.', { title: '🕶️ Modo Anônimo Ativo' });
+    }
+  }
 
   function formatBytes(bytes) {
     const n = Number(bytes) || 0;
@@ -109,6 +170,9 @@
 
   function close() {
     if (typeof S === 'undefined') return;
+    if (etAnonMode) {
+      purgeAnonMediaSession({ silent: true });
+    }
     if (S.workspace === 'extras') {
       S.workspace = 'chat';
       if (typeof save === 'function') save();
@@ -742,6 +806,14 @@
     if (!listEl) return;
     listEl.replaceChildren();
 
+    if (etAnonMode) {
+      const empty = document.createElement('div');
+      empty.className = 'et-empty-small';
+      empty.textContent = '🕶️ Modo Anônimo ativo — nenhum vídeo fica registrado no histórico.';
+      listEl.append(empty);
+      return;
+    }
+
     if (!videoHistory.length) {
       const empty = document.createElement('div');
       empty.className = 'et-empty-small';
@@ -823,7 +895,8 @@
       const res = await api.videoGenerate({
         prompt: promptText,
         imagePaths: videoImages.map((f) => f.path),
-        config: cfg
+        anonymous: etAnonMode,
+        config: { ...cfg, anonymous: etAnonMode }
       });
 
       if (currentSeq !== videoSeq) return;
@@ -832,11 +905,21 @@
         throw new Error(res?.error || 'Falha ao gerar o vídeo.');
       }
 
-      videoHistory.unshift(res);
+      const isAnonResult = Boolean(etAnonMode || res.anonymous);
+      if (!isAnonResult) {
+        videoHistory.unshift(res);
+      }
       renderVideoHistory();
 
       if (stage) {
         stage.innerHTML = '';
+
+        if (isAnonResult) {
+          const anonTag = document.createElement('div');
+          anonTag.className = 'et-anon-media-tag';
+          anonTag.textContent = '🕶️ Vídeo Anônimo Temporário (apagado ao sair ou limpar)';
+          stage.append(anonTag);
+        }
 
         const playerBox = document.createElement('div');
         playerBox.className = 'et-vid-player-box';
@@ -853,7 +936,7 @@
         grid.className = 'et-meta-grid';
         grid.style.width = '100%';
         grid.innerHTML = `
-          <div class="et-meta-box"><span>Arquivo Gerado</span><strong>${res.outputName} (${formatBytes(res.outputSize)})</strong></div>
+          <div class="et-meta-box"><span>Arquivo Gerado</span><strong>${isAnonResult ? 'Temporário (Anônimo)' : res.outputName} (${formatBytes(res.outputSize)})</strong></div>
           <div class="et-meta-box"><span>Resolução &amp; Proporção</span><strong>${res.width}×${res.height} (${res.aspectRatio} · ${res.resolution})</strong></div>
           <div class="et-meta-box"><span>Quadros &amp; Duração</span><strong>${res.totalFrames} quadros · ${res.fps} FPS · ${res.durationSeconds}s</strong></div>
           <div class="et-meta-box"><span>Tempo de Renderização</span><strong>${(res.durationMs / 1000).toFixed(1)} s · Motor ${res.engineUsed.toUpperCase()}</strong></div>
@@ -868,27 +951,50 @@
         openBtn.textContent = `▶ Abrir Vídeo (.${res.outputFormat.toUpperCase()})`;
         openBtn.onclick = () => api.converterOpenFile(res.outputPath);
 
-        const revealBtn = document.createElement('button');
-        revealBtn.type = 'button';
-        revealBtn.className = 'ghost';
-        revealBtn.textContent = 'Mostrar na Pasta';
-        revealBtn.onclick = () => api.converterRevealFile(res.outputPath);
+        if (isAnonResult) {
+          const saveCopyBtn = document.createElement('button');
+          saveCopyBtn.type = 'button';
+          saveCopyBtn.className = 'ghost';
+          saveCopyBtn.textContent = '💾 Salvar Cópia…';
+          saveCopyBtn.onclick = async () => {
+            const saved = await api?.videoSaveCopy?.({ sourcePath: res.outputPath, format: res.outputFormat });
+            if (saved?.ok) notify('Cópia do vídeo salva no local escolhido!', { tab: 'video' });
+          };
+          const shredBtn = document.createElement('button');
+          shredBtn.type = 'button';
+          shredBtn.className = 'ghost et-anon-purge-btn';
+          shredBtn.textContent = '🧹 Apagar agora';
+          shredBtn.onclick = () => purgeAnonMediaSession();
+          actions.append(openBtn, saveCopyBtn, shredBtn);
+        } else {
+          const revealBtn = document.createElement('button');
+          revealBtn.type = 'button';
+          revealBtn.className = 'ghost';
+          revealBtn.textContent = 'Mostrar na Pasta';
+          revealBtn.onclick = () => api.converterRevealFile(res.outputPath);
+          actions.append(openBtn, revealBtn);
+        }
 
         const inlineDiscard = document.createElement('button');
         inlineDiscard.type = 'button';
         inlineDiscard.className = 'ghost et-discard-btn';
         inlineDiscard.textContent = '✕ Descartar vídeo';
-        inlineDiscard.onclick = () => discardVideoResult();
+        inlineDiscard.onclick = () => (isAnonResult ? purgeAnonMediaSession() : discardVideoResult());
 
-        actions.append(openBtn, revealBtn, inlineDiscard);
+        actions.append(inlineDiscard);
         stage.append(playerBox, grid, actions);
       }
 
-      notify(`Vídeo gerado com sucesso: ${res.outputName} (${res.width}×${res.height})`, {
-        title: '🎬 Vídeo Concluído!',
-        tab: 'video',
-        revealPath: res.outputPath
-      });
+      notify(
+        isAnonResult
+          ? `🕶️ Vídeo anônimo pronto (${res.width}×${res.height}) — temporário, apagado ao sair.`
+          : `Vídeo gerado com sucesso: ${res.outputName} (${res.width}×${res.height})`,
+        {
+          title: isAnonResult ? '🕶️ Vídeo Anônimo Concluído' : '🎬 Vídeo Concluído!',
+          tab: 'video',
+          revealPath: isAnonResult ? undefined : res.outputPath
+        }
+      );
     } catch (err) {
       if (currentSeq !== videoSeq) return;
       if (stage) {
@@ -913,31 +1019,50 @@
   // ============================================================================
   // Gerenciador de Modelos Profissionais Forge (4GB VRAM) & Pipeline 3 Etapas
   // ============================================================================
+  function syncImageFluxHint(filename) {
+    const isFlux = /flux|bnb-nf4|nf4-v2/i.test(String(filename || ''));
+    const hint = el('et-img-flux-hint');
+    if (hint) hint.style.display = isFlux ? 'block' : 'none';
+    const cfgInput = el('et-img-cfg');
+    const cfgLbl = el('et-img-cfg-lbl');
+    if (isFlux && cfgInput) {
+      cfgInput.value = '1';
+      if (cfgLbl) cfgLbl.textContent = '1.0';
+    } else if (!isFlux && cfgInput && Number(cfgInput.value) <= 1.5) {
+      cfgInput.value = '7';
+      if (cfgLbl) cfgLbl.textContent = '7.0';
+    }
+  }
+
   async function loadForgeModelsCatalog() {
     if (!api?.forgeModelsList) return;
     const grid = el('et-forge-catalog-grid');
-    const select = el('et-forge-active-select');
-    const host = el('et-vid-host')?.value?.trim() || 'http://127.0.0.1:7860';
+    const selects = [el('et-forge-active-select'), el('et-img-model-select')].filter(Boolean);
+    const host = el('et-vid-host')?.value?.trim() || el('et-img-host')?.value?.trim() || 'http://127.0.0.1:7860';
 
     try {
       const res = await api.forgeModelsList({ host });
       if (!res?.ok) return;
 
-      if (select && Array.isArray(res.installed)) {
-        select.innerHTML = '';
+      if (selects.length && Array.isArray(res.installed)) {
         const list = res.installed.length
           ? res.installed
           : [{ filename: 'v1-5-pruned-emaonly.safetensors', sizeBytes: 0 }];
-        for (const m of list) {
-          const opt = document.createElement('option');
-          opt.value = m.filename;
-          const sizeTag = m.sizeBytes > 0 ? ` (${(m.sizeBytes / (1024 * 1024 * 1024)).toFixed(2)} GB)` : '';
-          opt.textContent = `${m.filename}${sizeTag}`;
-          if (res.activeCheckpoint && String(res.activeCheckpoint).includes(m.filename.replace(/\.[^.]+$/, ''))) {
-            opt.selected = true;
+        for (const select of selects) {
+          select.innerHTML = '';
+          for (const m of list) {
+            const opt = document.createElement('option');
+            opt.value = m.filename;
+            const sizeTag = m.sizeBytes > 0 ? ` (${(m.sizeBytes / (1024 * 1024 * 1024)).toFixed(2)} GB)` : '';
+            const fluxTag = /flux|bnb-nf4|nf4-v2/i.test(m.filename) ? ' ⚡Flux' : '';
+            opt.textContent = `${m.filename}${sizeTag}${fluxTag}`;
+            if (res.activeCheckpoint && String(res.activeCheckpoint).includes(m.filename.replace(/\.[^.]+$/, ''))) {
+              opt.selected = true;
+            }
+            select.append(opt);
           }
-          select.append(opt);
         }
+        syncImageFluxHint(el('et-img-model-select')?.value || res.activeCheckpoint);
       }
 
       if (grid && Array.isArray(res.recommended)) {
@@ -977,8 +1102,8 @@
             actionBtn.className = 'ghost';
             actionBtn.textContent = 'Usar este modelo';
             actionBtn.onclick = () => {
-              if (select) select.value = rec.filename;
-              handleApplyForgeModel(rec.filename);
+              for (const s of selects) s.value = rec.filename;
+              handleApplyForgeModel(rec.filename, 'video');
             };
           } else {
             actionBtn.className = 'as-primary';
@@ -996,14 +1121,19 @@
     } catch (_) {}
   }
 
-  async function handleApplyForgeModel(filenameOverride) {
+  async function handleApplyForgeModel(filenameOverride, sourceTab = 'video') {
     if (!api?.forgeModelsSetActive) return;
-    const select = el('et-forge-active-select');
-    const btn = el('et-forge-apply-model-btn');
-    const filename = filenameOverride || select?.value;
+    const vidSelect = el('et-forge-active-select');
+    const imgSelect = el('et-img-model-select');
+    const btn = sourceTab === 'image' ? el('et-img-apply-model-btn') : el('et-forge-apply-model-btn');
+    const filename = filenameOverride || (sourceTab === 'image' ? imgSelect?.value : vidSelect?.value) || vidSelect?.value || imgSelect?.value;
     if (!filename) return;
-    const host = el('et-vid-host')?.value?.trim() || 'http://127.0.0.1:7860';
+    if (vidSelect) vidSelect.value = filename;
+    if (imgSelect) imgSelect.value = filename;
+    syncImageFluxHint(filename);
+    const host = el('et-img-host')?.value?.trim() || el('et-vid-host')?.value?.trim() || 'http://127.0.0.1:7860';
 
+    const origLabel = btn?.textContent || 'Ativar Modelo Selecionado';
     if (btn) {
       btn.disabled = true;
       btn.textContent = '⏳ Trocando modelo na GPU…';
@@ -1011,24 +1141,30 @@
     try {
       const res = await api.forgeModelsSetActive({ filename, host });
       if (res?.ok) {
-        notify(`Modelo ativo alterado para ${filename}! Todas as imagens e vídeos usarão este checkpoint.`, {
-          title: '🎨 Modelo Forge Ativado',
-          tab: 'video'
-        });
+        const isFlux = /flux|bnb-nf4|nf4-v2/i.test(filename);
+        notify(
+          isFlux
+            ? `FLUX ativado (${filename})! O Ratel já ajustou CFG 1.0 e Euler/Simple automaticamente.`
+            : `Modelo ativo alterado para ${filename}! Todas as imagens e vídeos usarão este checkpoint.`,
+          {
+            title: isFlux ? '⚡ FLUX 12B Ativado no Forge' : '🎨 Modelo Forge Ativado',
+            tab: sourceTab
+          }
+        );
       } else {
         notify(
           res?.error ||
             `Modelo ${filename} selecionado! Ele será carregado automaticamente assim que o Forge iniciar.`,
           {
             title: 'Modelo Forge Selecionado',
-            tab: 'video'
+            tab: sourceTab
           }
         );
       }
     } finally {
       if (btn) {
         btn.disabled = false;
-        btn.textContent = 'Ativar Modelo Selecionado';
+        btn.textContent = origLabel;
       }
     }
   }
@@ -1260,8 +1396,29 @@
     });
 
     el('et-forge-refresh-models-btn')?.addEventListener('click', () => loadForgeModelsCatalog());
-    el('et-forge-apply-model-btn')?.addEventListener('click', () => handleApplyForgeModel());
+    el('et-forge-apply-model-btn')?.addEventListener('click', () => handleApplyForgeModel(null, 'video'));
     el('et-forge-dl-cancel-btn')?.addEventListener('click', () => handleCancelForgeDownload());
+    el('et-img-refresh-models-btn')?.addEventListener('click', () => loadForgeModelsCatalog());
+    el('et-img-apply-model-btn')?.addEventListener('click', () => handleApplyForgeModel(null, 'image'));
+    el('et-img-start-forge-btn')?.addEventListener('click', async () => {
+      const btn = el('et-img-start-forge-btn');
+      if (!window.ForgeClient?.startServer) return;
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Ligando…'; }
+      try {
+        const res = await window.ForgeClient.startServer();
+        notify(res?.ok ? 'Stable Diffusion Forge iniciado! Aguarde o terminal abrir em http://127.0.0.1:7860.' : (res?.error || 'Não foi possível iniciar o Forge.'), { tab: 'image' });
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '▶ Ligar Forge'; }
+      }
+    });
+    el('et-img-model-select')?.addEventListener('change', (e) => {
+      syncImageFluxHint(e.target.value);
+      if (el('et-forge-active-select')) el('et-forge-active-select').value = e.target.value;
+    });
+    el('et-forge-active-select')?.addEventListener('change', (e) => {
+      syncImageFluxHint(e.target.value);
+      if (el('et-img-model-select')) el('et-img-model-select').value = e.target.value;
+    });
 
     // ========================================================================
     // Chat Diretor de Vídeo + Estúdio de Imagens IA com Chat do Ratel
@@ -1381,6 +1538,10 @@
     function renderImageHistory() {
       const list = el('et-img-history-list');
       if (!list) return;
+      if (etAnonMode) {
+        list.innerHTML = '<div class="et-empty-small">🕶️ Modo Anônimo ativo — nenhuma imagem fica registrada no histórico.</div>';
+        return;
+      }
       if (!imageHistory.length) {
         list.innerHTML = '<div class="et-empty-small">As imagens criadas nesta sessão aparecerão aqui.</div>';
         return;
@@ -1417,6 +1578,13 @@
       if (discardBtn) discardBtn.hidden = false;
       if (!stage) return;
       stage.innerHTML = '';
+
+      if (item.anonymous) {
+        const anonTag = document.createElement('div');
+        anonTag.className = 'et-anon-media-tag';
+        anonTag.textContent = '🕶️ Imagem Anônima Temporária (apagada ao sair ou limpar)';
+        stage.append(anonTag);
+      }
 
       const box = document.createElement('div');
       box.className = 'et-vid-player-box';
@@ -1459,11 +1627,26 @@
         revealBtn.textContent = 'Mostrar na Pasta';
         revealBtn.onclick = () => api?.converterRevealFile?.(item.filePath);
 
-        actions.append(openBtn, saveBtn, revealBtn);
+        if (item.anonymous) {
+          const shredBtn = document.createElement('button');
+          shredBtn.type = 'button';
+          shredBtn.className = 'ghost et-anon-purge-btn';
+          shredBtn.textContent = '🧹 Apagar agora';
+          shredBtn.onclick = () => purgeAnonMediaSession();
+          actions.append(openBtn, saveBtn, shredBtn);
+        } else {
+          actions.append(openBtn, saveBtn, revealBtn);
+        }
       }
 
       stage.append(box, grid, actions);
     }
+
+    onAnonImageCleanup = () => {
+      imageChatHistory.length = 0;
+      discardImageResult();
+    };
+    onAnonImageHistoryRefresh = () => renderImageHistory();
 
     function discardImageResult() {
       if (typeof abortImageGen === 'function') {
@@ -1479,7 +1662,36 @@
       }
     }
 
-    function handleGenerateImage() {
+    async function ensureForgeRunningForImage(hostUrl, stageEl) {
+      if (!window.ForgeClient?.checkConnection) return true;
+      window.ForgeClient.setHost(hostUrl);
+      const st = await window.ForgeClient.checkConnection();
+      if (st?.online && st?.apiEnabled) return true;
+      if (!st?.installed || !window.ForgeClient?.startServer) return false;
+
+      if (stageEl) {
+        stageEl.innerHTML = `<div class="et-empty-state"><span>🚀</span><p id="et-img-live-progress">Iniciando Stable Diffusion Forge em <strong>${hostUrl}</strong>… aguarde o carregamento da GPU (pode levar 20–60 s na primeira vez).</p></div>`;
+      }
+      const started = await window.ForgeClient.startServer({ restartIfRunning: Boolean(st?.online && !st?.apiEnabled) });
+      if (!started?.ok) return false;
+
+      const deadline = Date.now() + 90000;
+      let dots = 0;
+      while (Date.now() < deadline && imageGenerating) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const check = await window.ForgeClient.checkConnection();
+        if (check?.online && check?.apiEnabled) {
+          loadForgeModelsCatalog();
+          return true;
+        }
+        dots = (dots + 1) % 4;
+        const pEl = el('et-img-live-progress');
+        if (pEl) pEl.textContent = `Aguardando Stable Diffusion Forge ficar pronto em ${hostUrl}${'.'.repeat(dots + 1)}`;
+      }
+      return false;
+    }
+
+    async function handleGenerateImage() {
       if (imageGenerating) return;
       const rawPrompt = el('et-img-prompt')?.value?.trim() || '';
       if (!rawPrompt) {
@@ -1501,13 +1713,18 @@
       imageGenerating = true;
       const genBtn = el('et-img-generate-btn');
       const stage = el('et-img-stage');
-      if (genBtn) { genBtn.disabled = true; genBtn.textContent = '⏳ Gerando Imagem…'; }
+      if (genBtn) { genBtn.disabled = true; genBtn.textContent = '⏳ Preparando Forge…'; }
       if (el('et-img-discard-btn')) el('et-img-discard-btn').hidden = false;
-      if (stage) {
-        stage.innerHTML = `<div class="et-empty-state"><span>🎨</span><p id="et-img-live-progress">Iniciando Stable Diffusion Forge (${cfg.width}×${cfg.height} · ${cfg.qualityMode === 'pro' ? 'Pro 3 Etapas' : 'Comum'})…</p></div>`;
+
+      const forgeReady = await ensureForgeRunningForImage(cfg.forgeHost, stage);
+      if (!imageGenerating) return; // usuário cancelou enquanto subia
+      if (genBtn) genBtn.textContent = '⏳ Gerando Imagem…';
+      if (stage && forgeReady) {
+        stage.innerHTML = `<div class="et-empty-state"><span>🎨</span><p id="et-img-live-progress">Gerando no Stable Diffusion Forge (${cfg.width}×${cfg.height} · ${cfg.qualityMode === 'pro' ? 'Pro 3 Etapas' : 'Comum'})…</p></div>`;
       }
 
       const ollamaHost = (typeof S !== 'undefined' && S.ollamaHost) || 'http://127.0.0.1:11434';
+      const isAnonReq = Boolean(etAnonMode);
       abortImageGen = window.ForgeClient.generateImage({
         prompt: fullPrompt,
         negativePrompt: cfg.negativePrompt,
@@ -1517,6 +1734,7 @@
         height: cfg.height,
         steps: cfg.steps,
         cfgScale: cfg.cfgScale,
+        anonymous: isAnonReq,
         ollamaHost,
         onStatus: (st) => {
           const pEl = el('et-img-live-progress');
@@ -1526,7 +1744,9 @@
           imageGenerating = false;
           abortImageGen = null;
           if (genBtn) { genBtn.disabled = false; genBtn.textContent = '🎨 Gerar Imagem Agora'; }
+          const isAnonDone = Boolean(isAnonReq || done?.anonymous);
           const item = {
+            anonymous: isAnonDone,
             prompt: rawPrompt,
             dataUrl: done?.dataUrl || (done?.base64 ? `data:image/png;base64,${done.base64}` : ''),
             filePath: done?.filePath || '',
@@ -1538,17 +1758,49 @@
             cfgScale: cfg.cfgScale,
             at: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
           };
-          imageHistory.unshift(item);
+          if (!isAnonDone) {
+            imageHistory.unshift(item);
+          }
           renderImageHistory();
           showImageResult(item);
-          notify(`Imagem gerada (${item.width}×${item.height})!`, { title: '🎨 Imagem Concluída!', tab: 'image', revealPath: item.filePath });
+          notify(
+            isAnonDone
+              ? `🕶️ Imagem anônima pronta (${item.width}×${item.height}) — temporária, apagada ao sair.`
+              : `Imagem gerada (${item.width}×${item.height})!`,
+            {
+              title: isAnonDone ? '🕶️ Imagem Anônima Concluída' : '🎨 Imagem Concluída!',
+              tab: 'image',
+              revealPath: isAnonDone ? undefined : item.filePath
+            }
+          );
         },
         onError: (err) => {
           imageGenerating = false;
           abortImageGen = null;
           if (genBtn) { genBtn.disabled = false; genBtn.textContent = '🎨 Gerar Imagem Agora'; }
           const msg = err?.text || err?.message || 'Erro ao gerar imagem no Forge.';
-          if (stage) stage.innerHTML = `<p style="color:#ff6b7d">${msg}</p>`;
+          if (stage) {
+            stage.innerHTML = '';
+            const p = document.createElement('p');
+            p.style.cssText = 'color:#ff6b7d;white-space:pre-line;margin:0 0 12px';
+            p.textContent = msg;
+            stage.append(p);
+            if (err?.canStart && window.ForgeClient?.startServer) {
+              const startBtn = document.createElement('button');
+              startBtn.type = 'button';
+              startBtn.className = 'as-primary';
+              startBtn.textContent = err?.needsRestart ? '🔄 Reiniciar Stable Diffusion Forge' : '▶ Iniciar Stable Diffusion Forge';
+              startBtn.onclick = async () => {
+                startBtn.disabled = true;
+                startBtn.textContent = '⏳ Iniciando Forge…';
+                const r = await window.ForgeClient.startServer({ restartIfRunning: Boolean(err?.needsRestart) });
+                notify(r?.ok ? 'Forge iniciado! Aguarde ~20–40 s o terminal mostrar http://127.0.0.1:7860 e tente gerar novamente.' : (r?.error || 'Não foi possível iniciar o Forge.'), { tab: 'image' });
+                startBtn.disabled = false;
+                startBtn.textContent = '▶ Iniciar Stable Diffusion Forge';
+              };
+              stage.append(startBtn);
+            }
+          }
           notify(msg, { title: 'Erro ao Gerar Imagem', tab: 'image' });
         }
       });
@@ -1639,6 +1891,25 @@
       });
     }
 
+    el('et-anon-toggle')?.addEventListener('click', () => {
+      setMediaAnonymousMode(!etAnonMode);
+    });
+    document.querySelectorAll('[data-et-anon-trigger]').forEach((btn) => {
+      btn.addEventListener('click', () => setMediaAnonymousMode(!etAnonMode));
+    });
+    el('et-vid-purge-anon-btn')?.addEventListener('click', () => purgeAnonMediaSession());
+    el('et-img-purge-anon-btn')?.addEventListener('click', () => purgeAnonMediaSession());
+
+    // Sincroniza automaticamente se o Modo Anônimo global do Ratel (Ctrl+Shift+N) for ativado/desativado
+    if (typeof MutationObserver === 'function' && typeof document !== 'undefined') {
+      new MutationObserver(() => {
+        const globalAnon = document.documentElement.dataset.anonymous === 'true';
+        if (globalAnon !== etAnonMode) {
+          setMediaAnonymousMode(globalAnon, { silent: true, purgeOnDisable: true });
+        }
+      }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-anonymous'] });
+    }
+
     loadVideoConfig();
     loadForgeModelsCatalog();
   }
@@ -1652,7 +1923,10 @@
     discardOptimizerIngestion,
     discardInspectorIngestion,
     discardVideoResult,
-    clearVideoImages
+    clearVideoImages,
+    setAnonymousMode: setMediaAnonymousMode,
+    isAnonymousMode: () => etAnonMode,
+    purgeAnonMediaSession
   };
 
   if (typeof window !== 'undefined') {

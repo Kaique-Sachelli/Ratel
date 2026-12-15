@@ -685,18 +685,23 @@ async function generateVideo(payload = {}, userDataDir = os.tmpdir(), forgeContr
     ? String(config.outputFormat).toLowerCase()
     : 'mp4';
 
-  const targetDir = config.outputDir && fs.existsSync(config.outputDir)
-    ? config.outputDir
-    : path.join(userDataDir, 'generated-videos');
+  const isAnonymous = Boolean(payload.anonymous || config.anonymous);
+  const targetDir = isAnonymous
+    ? path.join(os.tmpdir(), 'ratel-anon-media')
+    : (config.outputDir && fs.existsSync(config.outputDir)
+        ? config.outputDir
+        : path.join(userDataDir, 'generated-videos'));
   await fsp.mkdir(targetDir, { recursive: true });
 
-  const slug = (cleanedPrompt || 'video-ratel')
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 32) || 'video-ratel';
+  const slug = isAnonymous
+    ? 'anon-vid'
+    : ((cleanedPrompt || 'video-ratel')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 32) || 'video-ratel');
 
   const stamp = Date.now().toString(36);
   const outputPath = path.join(targetDir, `${slug}-${stamp}.${outputFormat}`);
@@ -756,6 +761,7 @@ async function generateVideo(payload = {}, userDataDir = os.tmpdir(), forgeContr
     const stat = await fsp.stat(outputPath);
     return {
       ok: true,
+      anonymous: isAnonymous,
       outputPath,
       outputName: path.basename(outputPath),
       outputSize: stat.size,
@@ -819,6 +825,26 @@ function registerVideoGenerator({ app, ipcMain, BrowserWindow, dialog, forgeCont
     ok: true,
     config: saveConfig(newConfig || {})
   }));
+
+  ipcMain.handle('video:save-copy', async (event, { sourcePath, format = 'mp4' } = {}) => {
+    if (!sourcePath || !fs.existsSync(sourcePath)) {
+      return { ok: false, error: 'O arquivo de vídeo temporário não existe mais no disco.' };
+    }
+    const ext = String(format || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
+    const res = await dialog.showSaveDialog(windowFor(event.sender), {
+      title: 'Salvar cópia do vídeo',
+      buttonLabel: 'Salvar vídeo',
+      defaultPath: path.join(app.getPath('videos'), `video-ratel-${Date.now()}.${ext}`),
+      filters: [{ name: `Vídeo (.${ext.toUpperCase()})`, extensions: [ext] }]
+    });
+    if (res.canceled || !res.filePath) return { ok: false, canceled: true };
+    try {
+      fs.copyFileSync(sourcePath, res.filePath);
+      return { ok: true, filePath: res.filePath };
+    } catch (err) {
+      return { ok: false, error: err.message || 'Não foi possível salvar a cópia do vídeo.' };
+    }
+  });
 
   ipcMain.handle('video:pick-images', async (event) => {
     const result = await dialog.showOpenDialog(windowFor(event.sender), {

@@ -42,7 +42,9 @@ contextBridge.exposeInMainWorld('ratelDesktop', {
   videoGetConfig: () => ipcRenderer.invoke('video:get-config'),
   videoSaveConfig: (config) => ipcRenderer.invoke('video:save-config', config),
   videoPickImages: () => ipcRenderer.invoke('video:pick-images'),
+  videoSaveCopy: (payload) => ipcRenderer.invoke('video:save-copy', payload),
   videoGenerate: (payload) => ipcRenderer.invoke('video:generate', payload),
+  purgeAnonMedia: () => ipcRenderer.invoke('anon-media:purge'),
   onVideoStatus: (callback) => {
     const listener = (_event, data) => callback(data);
     ipcRenderer.on('video:status', listener);

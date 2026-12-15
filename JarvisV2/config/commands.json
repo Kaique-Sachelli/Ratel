@@ -1,0 +1,15 @@
+﻿{
+  "wake_word": "jarvis",
+  "apps": {
+    "navegador": "start msedge",
+    "chrome": "start chrome",
+    "vscode": "code",
+    "spotify": "start spotify",
+    "terminal": "wt"
+  },
+  "modes": {
+    "dev": ["vscode", "terminal", "navegador"],
+    "gamer": ["spotify"],
+    "foco": ["vscode"]
+  }
+}

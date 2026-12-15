@@ -65,3 +65,34 @@ test('Modo Anônimo: interface HTML e tema cinza integral do Modo Anônimo estã
   assert.ok(appJs.includes('function setAnonymousMode'));
   assert.ok(appJs.includes('Resposta concluída no Modo Anônimo (conteúdo oculto por privacidade).'));
 });
+
+test('Modo Anônimo de Imagens & Vídeos: armazenamento efêmero, nomes opacos, purge e controles de UI', async () => {
+  const root = path.join(__dirname, '..');
+  const html = await fs.readFile(path.join(root, 'index.html'), 'utf8');
+  const mainJs = await fs.readFile(path.join(root, 'main.js'), 'utf8');
+  const videoJs = await fs.readFile(path.join(root, 'video-generator.js'), 'utf8');
+  const preloadJs = await fs.readFile(path.join(root, 'preload.js'), 'utf8');
+  const extraUiJs = await fs.readFile(path.join(root, 'extra-tools-ui.js'), 'utf8');
+  const forgeJs = await fs.readFile(path.join(root, 'forge.js'), 'utf8');
+
+  assert.ok(html.includes('id="et-anon-toggle"'));
+  assert.ok(html.includes('id="et-img-anon-banner"'));
+  assert.ok(html.includes('id="et-vid-anon-banner"'));
+  assert.ok(html.includes('id="et-img-purge-anon-btn"'));
+  assert.ok(html.includes('id="et-vid-purge-anon-btn"'));
+
+  assert.match(mainJs, /ANON_MEDIA_DIR\s*=\s*path\.join\(os\.tmpdir\(\),\s*'ratel-anon-media'\)/);
+  assert.match(mainJs, /ipcMain\.handle\('anon-media:purge'/);
+  assert.match(mainJs, /app\.on\('before-quit'[\s\S]*?purgeAnonMediaDir\(\)/);
+  assert.match(mainJs, /anon-img-/);
+
+  assert.match(videoJs, /ratel-anon-media/);
+  assert.match(videoJs, /'anon-vid'/);
+  assert.match(videoJs, /ipcMain\.handle\('video:save-copy'/);
+
+  assert.ok(preloadJs.includes('purgeAnonMedia:'));
+  assert.ok(preloadJs.includes('videoSaveCopy:'));
+  assert.ok(forgeJs.includes('anonymous: Boolean(anonymous)'));
+  assert.ok(extraUiJs.includes('function setMediaAnonymousMode'));
+  assert.ok(extraUiJs.includes('async function purgeAnonMediaSession'));
+});

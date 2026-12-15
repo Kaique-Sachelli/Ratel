@@ -39,14 +39,15 @@ print(base64.b64encode(buf.getvalue()).decode('ascii'))
   return execFileSync(py, ['-c', script], { encoding: 'utf8' }).trim();
 }
 
-test('RECOMMENDED_FORGE_MODELS lista 4 checkpoints otimizados para 4 GB VRAM', () => {
+test('RECOMMENDED_FORGE_MODELS lista 5 checkpoints (4 SD 1.5 + Flux 12B NF4)', () => {
   assert.ok(Array.isArray(RECOMMENDED_FORGE_MODELS));
-  assert.equal(RECOMMENDED_FORGE_MODELS.length, 4);
+  assert.equal(RECOMMENDED_FORGE_MODELS.length, 5);
   const ids = RECOMMENDED_FORGE_MODELS.map((m) => m.id);
   assert.ok(ids.includes('dreamshaper-8'));
   assert.ok(ids.includes('realistic-vision-v6'));
   assert.ok(ids.includes('absolutereality-181'));
   assert.ok(ids.includes('meinamix-v11'));
+  assert.ok(ids.includes('flux1-dev-bnb-nf4-v2'));
   for (const m of RECOMMENDED_FORGE_MODELS) {
     assert.ok(m.filename.endsWith('.safetensors'));
     assert.ok(m.url.startsWith('https://'));
@@ -129,8 +130,8 @@ test('registerForgeModelManager registra canais IPC de listagem e gerenciamento 
 
   const listRes = await handlers.get('forge-models:list')({}, {});
   assert.equal(listRes.ok, true);
-  assert.equal(listRes.recommended.length, 4);
-  assert.equal(listRes.catalog.length, 4);
+  assert.equal(listRes.recommended.length, 5);
+  assert.equal(listRes.catalog.length, 5);
 });
 
 test('Etapa 2 e 3: suportam imagens grandes (>300 KB Base64 / 768x768) sem erro spawn ENAMETOOLONG no Windows', async () => {
@@ -175,4 +176,46 @@ test('UI e preload expõem o Gerenciador de Modelos Profissionais Forge e o Pipe
   assert.ok(preload.includes('forgeModelsList'));
   assert.ok(preload.includes('forgeModelsSetActive'));
   assert.ok(preload.includes('forgeModelsDownload'));
+});
+
+test('Flux 12B NF4 auto-detection configures CFG 1.0, Distilled 3.5, Euler/Simple and Imagens IA selector', () => {
+  const { isFluxCheckpoint, buildForgeTxt2ImgProfile, RECOMMENDED_FORGE_MODELS } = require('../image-quality-pipeline.js');
+  assert.equal(isFluxCheckpoint('flux1-dev-bnb-nf4-v2.safetensors'), true);
+  assert.equal(isFluxCheckpoint('DreamShaper_8_pruned.safetensors'), false);
+  assert.ok(RECOMMENDED_FORGE_MODELS.some((m) => m.filename === 'flux1-dev-bnb-nf4-v2.safetensors'));
+
+  const fluxProfile = buildForgeTxt2ImgProfile({
+    checkpoint: 'flux1-dev-bnb-nf4-v2.safetensors',
+    prompt: 'futuristic dark obsidian office',
+    weightedPrompt: '(office:1.38)',
+    negativePrompt: 'blurry, ugly',
+    width: 512,
+    height: 512,
+    steps: 20,
+    cfgScale: 7,
+    isPro: true
+  });
+  assert.equal(fluxProfile.isFlux, true);
+  assert.equal(fluxProfile.reqBody.cfg_scale, 1);
+  assert.equal(fluxProfile.reqBody.distilled_cfg_scale, 3.5);
+  assert.equal(fluxProfile.reqBody.sampler_name, 'Euler');
+  assert.equal(fluxProfile.reqBody.scheduler, 'Simple');
+  assert.equal(fluxProfile.reqBody.enable_hr, false);
+  assert.equal(fluxProfile.reqBody.negative_prompt, '');
+  assert.equal(fluxProfile.reqBody.prompt, 'futuristic dark obsidian office');
+
+  const sdProfile = buildForgeTxt2ImgProfile({
+    checkpoint: 'DreamShaper_8_pruned.safetensors',
+    prompt: 'office',
+    weightedPrompt: '(office:1.38)',
+    negativePrompt: 'blurry',
+    isPro: true
+  });
+  assert.equal(sdProfile.isFlux, false);
+  assert.equal(sdProfile.reqBody.cfg_scale, 7.5);
+  assert.equal(sdProfile.reqBody.enable_hr, true);
+
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  assert.ok(html.includes('id="et-img-model-select"'));
+  assert.ok(html.includes('id="et-img-flux-hint"'));
 });

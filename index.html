@@ -443,7 +443,10 @@
           <button type="button" class="et-tab" data-et-tab="optimizer" role="tab" aria-selected="false" title="Otimizador de Planilhas IA">📊 Planilhas IA</button>
           <button type="button" class="et-tab" data-et-tab="inspector" role="tab" aria-selected="false" title="Inspetor de Integridade (SHA-256 / MD5) e Extrator de Texto">🔍 Inspetor &amp; Hash</button>
         </div>
-        <button class="ghost" type="button" data-extras="close">Voltar ao chat</button>
+        <div style="display:flex;align-items:center;gap:8px">
+          <button class="ghost et-anon-btn" type="button" id="et-anon-toggle" aria-pressed="false" title="Ativar Geração Anônima de Imagens e Vídeos (zero histórico salvo e arquivos temporários apagados ao sair)">🕶️ Anônimo</button>
+          <button class="ghost" type="button" data-extras="close">Voltar ao chat</button>
+        </div>
       </header>
 
       <div class="et-body">
@@ -636,7 +639,19 @@
             <div class="et-badges">
               <span class="et-badge"><i></i> MP4 · GIF · AVI</span>
               <span class="et-badge">16:9 · 9:16 · 1:1</span>
+              <button type="button" class="et-badge et-badge-anon" data-et-anon-trigger>🕶️ Vídeo Anônimo</button>
             </div>
+          </div>
+
+          <div class="et-anon-banner" id="et-vid-anon-banner" hidden>
+            <div class="et-anon-banner-info">
+              <span aria-hidden="true">🕶️</span>
+              <div>
+                <strong>Geração Anônima de Vídeo Ativa</strong>
+                <small>Nenhum prompt, histórico ou arquivo permanente é salvo. Os vídeos temporários são apagados automaticamente ao sair, desativar ou limpar.</small>
+              </div>
+            </div>
+            <button type="button" class="ghost et-anon-purge-btn" id="et-vid-purge-anon-btn">🧹 Apagar rastros agora</button>
           </div>
 
           <div class="et-converter-grid">
@@ -892,7 +907,19 @@
             <div class="et-badges">
               <span class="et-badge"><i></i> Pipeline 3 Etapas</span>
               <span class="et-badge">1:1 · 9:16 · 16:9 · 4:5</span>
+              <button type="button" class="et-badge et-badge-anon" data-et-anon-trigger>🕶️ Imagem Anônima</button>
             </div>
+          </div>
+
+          <div class="et-anon-banner" id="et-img-anon-banner" hidden>
+            <div class="et-anon-banner-info">
+              <span aria-hidden="true">🕶️</span>
+              <div>
+                <strong>Geração Anônima de Imagem Ativa</strong>
+                <small>Zero histórico salvo, nomes opacos em pasta temporária isolada e limpeza automática ao sair do modo ou fechar o Ratel.</small>
+              </div>
+            </div>
+            <button type="button" class="ghost et-anon-purge-btn" id="et-img-purge-anon-btn">🧹 Apagar rastros agora</button>
           </div>
 
           <div class="et-converter-grid">
@@ -971,6 +998,21 @@
               <div class="et-side-card">
                 <div class="et-card-header" style="margin-bottom:12px">
                   <h3>⚙️ Configuração de Criação de Imagem</h3>
+                  <button type="button" class="as-link" id="et-img-refresh-models-btn" title="Atualizar lista de modelos no Forge">↻ Modelos</button>
+                </div>
+
+                <label class="et-field">
+                  <span>Modelo de IA (Checkpoint Forge / Flux)</span>
+                  <select id="et-img-model-select" class="et-select">
+                    <option value="v1-5-pruned-emaonly.safetensors">v1-5-pruned-emaonly.safetensors (Padrão)</option>
+                  </select>
+                </label>
+                <div style="display:flex;gap:8px;align-items:center;margin:-2px 0 10px">
+                  <button type="button" class="ghost" id="et-img-apply-model-btn" style="flex:1;padding:6px 10px;font-size:12px">⚡ Ativar Modelo Selecionado</button>
+                  <button type="button" class="ghost" id="et-img-start-forge-btn" style="padding:6px 10px;font-size:12px" title="Iniciar ou reiniciar o Stable Diffusion Forge local">▶ Ligar Forge</button>
+                </div>
+                <div id="et-img-flux-hint" style="display:none;margin:-4px 0 10px;padding:7px 10px;border-radius:10px;font-size:11.5px;background:rgba(34,197,94,0.12);border:1px solid rgba(74,222,128,0.38);color:#86efac">
+                  ⚡ <strong>Modo Flux 12B ativo:</strong> CFG ajustado automaticamente para <code>1.0</code> · Distilled <code>3.5</code> · Euler/Simple (otimizado para 4 GB VRAM).
                 </div>
 
                 <label class="et-field">
@@ -1010,7 +1052,7 @@
                   </label>
                   <label class="et-field">
                     <span>CFG: <strong id="et-img-cfg-lbl">7.0</strong></span>
-                    <input type="range" id="et-img-cfg" min="5" max="11" step="0.5" value="7">
+                    <input type="range" id="et-img-cfg" min="1" max="11" step="0.5" value="7">
                   </label>
                 </div>
 

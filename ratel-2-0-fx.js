@@ -383,6 +383,25 @@
     return applyPerfMode(next.id);
   }
 
+  function snapReticle(target) {
+    if (typeof document === 'undefined') return;
+    const reticle = document.getElementById('r2-reticle');
+    if (!reticle) return;
+    if (!target || !hudEnabled || document.documentElement.dataset.cyber === 'true') {
+      reticle.classList.remove('on');
+      return;
+    }
+    const r = target.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) {
+      reticle.classList.remove('on');
+      return;
+    }
+    reticle.style.width = `${Math.round(r.width + 6)}px`;
+    reticle.style.height = `${Math.round(r.height + 6)}px`;
+    reticle.style.transform = `translate3d(${Math.round(r.left - 3)}px, ${Math.round(r.top - 3)}px, 0)`;
+    reticle.classList.add('on');
+  }
+
   /**
    * 4. Controles de Cenário 3D + Desempenho + HUD na Barra Cápsula Superior
    */
@@ -399,6 +418,7 @@
     scenePill.textContent = `${curScene.icon} ${curScene.label}`;
     scenePill.addEventListener('click', () => {
       root.RatelScenes2?.cycleScene?.();
+      requestAnimationFrame(() => snapReticle(scenePill));
     });
 
     const curPerf = PERF_MODES.find((m) => m.id === getCurrentPerfMode()) || PERF_MODES[0];
@@ -411,6 +431,7 @@
     perfBtn.title = `${curPerf.tip} (clique para alternar)`;
     perfBtn.addEventListener('click', () => {
       cyclePerfMode();
+      requestAnimationFrame(() => snapReticle(perfBtn));
     });
 
     const hudBtn = document.createElement('button');
@@ -424,6 +445,7 @@
       document.body.dataset.r2Hud = hudEnabled ? 'on' : 'off';
       hudBtn.classList.toggle('on', hudEnabled);
       hudBtn.textContent = hudEnabled ? 'HUD ON' : 'HUD OFF';
+      requestAnimationFrame(() => snapReticle(hudEnabled ? hudBtn : null));
       try {
         if (root.localStorage) root.localStorage.setItem('ratel2_hud', hudEnabled ? 'on' : 'off');
       } catch (_) {}
@@ -794,44 +816,43 @@
     document.addEventListener(
       'pointermove',
       (e) => {
-        if (getCurrentPerfMode() === 'turbo' || document.documentElement.dataset.cyber === 'true') return;
-        // Campo de caracteres apenas na tela inicial limpa
-        const mainEl = document.getElementById('main');
-        const onHeroStage = mainEl && mainEl.classList.contains('hero') && !mainEl.hidden;
-        if (onHeroStage && Date.now() - lastSpawn > 65 && !e.target.closest('button, input, textarea, aside')) {
-          lastSpawn = Date.now();
-          sparks.push({
-            x: e.clientX + (Math.random() - 0.5) * 28,
-            y: e.clientY + (Math.random() - 0.5) * 28,
-            ch: symbols[Math.floor(Math.random() * symbols.length)],
-            life: 1
-          });
-          if (sparks.length > 20) sparks.shift();
-          wakeMicroTask(stepChars);
+        if (document.documentElement.dataset.cyber === 'true') {
+          snapReticle(null);
+          return;
+        }
+        const isTurbo = getCurrentPerfMode() === 'turbo';
+
+        if (!isTurbo) {
+          // Campo de caracteres apenas na tela inicial limpa
+          const mainEl = document.getElementById('main');
+          const onHeroStage = mainEl && mainEl.classList.contains('hero') && !mainEl.hidden;
+          if (onHeroStage && Date.now() - lastSpawn > 65 && !e.target.closest('button, input, textarea, aside')) {
+            lastSpawn = Date.now();
+            sparks.push({
+              x: e.clientX + (Math.random() - 0.5) * 28,
+              y: e.clientY + (Math.random() - 0.5) * 28,
+              ch: symbols[Math.floor(Math.random() * symbols.length)],
+              life: 1
+            });
+            if (sparks.length > 20) sparks.shift();
+            wakeMicroTask(stepChars);
+          }
+
+          // Inclinação 3D Holográfica nos Cards
+          const card = e.target && e.target.closest ? e.target.closest(HOLO_CARD_SELECTOR) : null;
+          if (card) {
+            card.classList.add('r2-holo-card');
+            const r = card.getBoundingClientRect();
+            const nx = (e.clientX - r.left) / Math.max(1, r.width) - 0.5;
+            const ny = (e.clientY - r.top) / Math.max(1, r.height) - 0.5;
+            card.style.transform = `perspective(900px) rotateX(${(-ny * 5).toFixed(2)}deg) rotateY(${(nx * 5).toFixed(2)}deg) translateY(-2px)`;
+            card.style.setProperty('--holo-angle', `${Math.round(115 + nx * 70)}deg`);
+          }
         }
 
-        // Inclinação 3D Holográfica nos Cards
-        const card = e.target && e.target.closest ? e.target.closest(HOLO_CARD_SELECTOR) : null;
-        if (card) {
-          card.classList.add('r2-holo-card');
-          const r = card.getBoundingClientRect();
-          const nx = (e.clientX - r.left) / Math.max(1, r.width) - 0.5;
-          const ny = (e.clientY - r.top) / Math.max(1, r.height) - 0.5;
-          card.style.transform = `perspective(900px) rotateX(${(-ny * 5).toFixed(2)}deg) rotateY(${(nx * 5).toFixed(2)}deg) translateY(-2px)`;
-          card.style.setProperty('--holo-angle', `${Math.round(115 + nx * 70)}deg`);
-        }
-
-        // Mira Seguidora em botões/pills selecionados
+        // Mira Seguidora sempre conclui o encaixe suavemente (inclusive no modo Turbo)
         const target = e.target && e.target.closest ? e.target.closest(RETICLE_TARGET_SELECTOR) : null;
-        if (target && hudEnabled) {
-          const r = target.getBoundingClientRect();
-          reticle.style.width = `${Math.round(r.width + 6)}px`;
-          reticle.style.height = `${Math.round(r.height + 6)}px`;
-          reticle.style.transform = `translate3d(${Math.round(r.left - 3)}px, ${Math.round(r.top - 3)}px, 0)`;
-          reticle.classList.add('on');
-        } else {
-          reticle.classList.remove('on');
-        }
+        snapReticle(target);
       },
       { passive: true }
     );

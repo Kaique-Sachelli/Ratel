@@ -1,0 +1,42 @@
+﻿<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>JarvisV2 HUD</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="hud-shell">
+    <section class="status-panel">
+      <div class="brand">JARVIS V2</div>
+      <div class="state" id="state">ONLINE</div>
+      <div class="clock" id="clock">--:--:--</div>
+    </section>
+
+    <section class="core-stage" aria-label="Jarvis core">
+      <div class="rings">
+        <div class="ring ring-a"></div>
+        <div class="ring ring-b"></div>
+        <div class="ring ring-c"></div>
+        <div class="pulse"></div>
+      </div>
+      <div class="core-label">Aguardando comando</div>
+    </section>
+
+    <section class="command-panel">
+      <div class="panel-title">Comandos rapidos</div>
+      <button data-command="jarvis status">Status</button>
+      <button data-command="jarvis abrir vscode">Abrir VS Code</button>
+      <button data-command="jarvis modo dev">Modo Dev</button>
+      <button data-command="jarvis pesquisar openai">Pesquisar OpenAI</button>
+    </section>
+
+    <section class="log-panel">
+      <div class="panel-title">Eventos</div>
+      <div id="log" class="log"></div>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
