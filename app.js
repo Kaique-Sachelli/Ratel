@@ -1686,6 +1686,7 @@ const sync = () => {
   const sendBtn = $('#send');
   if (!sendBtn) return;
   window.RatelScenes2?.setAiBusy?.(busy);
+  window.RatelJarvis?.notifyAiBusy?.(busy);
   const compEl = document.querySelector('.comp');
   if (compEl) compEl.dataset.busy = busy ? 'true' : 'false';
   renderTokenMeter();
@@ -2553,6 +2554,23 @@ function send() {
 
   if (S.imageMode) {
     streamForgeImage(c, t || 'a cute honey badger, digital art');
+  } else if (!filesToSend.length && window.RatelJarvis && window.RatelJarvis.router?.match?.(t)?.matched) {
+    renderAll();
+    sync();
+    window.RatelJarvis.handleInstantCommand(t, { speak: Boolean(S.autoSpeak), source: 'chat' })
+      .then((res) => {
+        c.msgs.push({
+          r: 'a',
+          t: (res && res.reply) || 'Comando executado.',
+          m: '⚡ Jarvis Instantâneo'
+        });
+        save();
+        renderAll();
+        sync();
+      })
+      .catch(() => {
+        streamAssistantReply(c);
+      });
   } else {
     streamAssistantReply(c);
   }
@@ -3756,6 +3774,7 @@ document.addEventListener('keydown', (e) => {
 
 if (window.RatelVoice && typeof window.RatelVoice.onChange === 'function') {
   window.RatelVoice.onChange((vState) => {
+    window.RatelJarvis?.notifyVoiceState?.(vState);
     renderThinkAndCompareButtons();
     document.querySelectorAll('.voice-msg-btn').forEach((btn) => {
       const idx = btn.dataset.idx;
@@ -3764,6 +3783,16 @@ if (window.RatelVoice && typeof window.RatelVoice.onChange === 'function') {
       btn.textContent = isThisSpeaking ? '⏹ Parar voz' : '🔊 Ouvir';
       btn.title = isThisSpeaking ? 'Parar leitura em voz alta' : 'Ouvir resposta em voz alta';
     });
+  });
+}
+
+if (window.RatelJarvis && typeof window.RatelJarvis.setChatDispatcher === 'function') {
+  window.RatelJarvis.setChatDispatcher((text) => {
+    const ta = $('#in');
+    if (!ta || !text) return;
+    ta.value = text;
+    grow();
+    send();
   });
 }
 

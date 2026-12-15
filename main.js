@@ -14,6 +14,7 @@ const { CheckpointManager } = require('./context-checkpoint-manager');
 const { ResourceManager } = require('./resource-manager');
 const { LanWorkerManager } = require('./lan-worker-manager');
 const { UsbBridgeManager } = require('./usb-bridge');
+const { executeSystemAction, getHardwareTelemetry } = require('./jarvis-hardware');
 const {
   buildWeightedStage1Prompt,
   runThreeStageImagePipeline,
@@ -3154,6 +3155,24 @@ ipcMain.handle('usb-bridge:install-apk', async (_e, serial) => {
     return await getUsbBridgeManager().installNodeApk(serial);
   } catch (err) {
     return { ok: false, error: err?.message || 'Erro ao instalar APK Ratel Node.' };
+  }
+});
+
+// Controle nativo de hardware, mídia, apps e telemetria (Modo Jarvis)
+ipcMain.handle('jarvis:execute', async (_e, { action, params } = {}) => {
+  try {
+    return await executeSystemAction(action, params || {}, {
+      openExternal: (url) => shell.openExternal(url)
+    });
+  } catch (err) {
+    return { ok: false, message: err?.message || 'Erro ao executar comando do sistema.' };
+  }
+});
+ipcMain.handle('jarvis:hardware-status', async () => {
+  try {
+    return await getHardwareTelemetry();
+  } catch (err) {
+    return { ok: false, message: err?.message || 'Erro ao consultar telemetria de hardware.' };
   }
 });
 const desktopNotifier = createDesktopNotifier({

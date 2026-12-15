@@ -20,7 +20,7 @@
   ];
 
   const HOLO_CARD_SELECTOR = '.mp-lead-card, .et-forge-model-item, .as-result, .et-meta-box, .gen-card';
-  const RETICLE_TARGET_SELECTOR = '.chip, .r2-scene-pill, .r2-hud-toggle, .studio-nav';
+  const RETICLE_TARGET_SELECTOR = '.chip, .r2-scene-pill, .r2-hud-toggle, .r2-jarvis-pill, .studio-nav';
 
   let hudEnabled = true;
   try {

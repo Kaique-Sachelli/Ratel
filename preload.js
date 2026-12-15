@@ -367,5 +367,9 @@ contextBridge.exposeInMainWorld('ratelDesktop', {
   // Ponte USB Automática (ADB + Ratel Node APK)
   usbBridgeListDevices: () => ipcRenderer.invoke('usb-bridge:list-devices'),
   usbBridgeBindRole: (serial, role) => ipcRenderer.invoke('usb-bridge:bind-role', { serial, role }),
-  usbBridgeInstallApk: (serial) => ipcRenderer.invoke('usb-bridge:install-apk', serial)
+  usbBridgeInstallApk: (serial) => ipcRenderer.invoke('usb-bridge:install-apk', serial),
+
+  // Núcleo Jarvis — Comandos instantâneos de hardware, mídia e telemetria
+  jarvisExecute: (action, params) => ipcRenderer.invoke('jarvis:execute', { action, params: params || {} }),
+  jarvisHardwareStatus: () => ipcRenderer.invoke('jarvis:hardware-status')
 });
