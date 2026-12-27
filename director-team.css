@@ -283,11 +283,60 @@
 
 .dir-skill-tag {
   font-size: 11px;
-  padding: 4px 9px;
+  padding: 5px 9px;
   border-radius: 8px;
   background: rgba(232, 163, 23, 0.11);
-  border: 1px solid rgba(232, 163, 23, 0.26);
+  border: 1px solid rgba(232, 163, 23, 0.28);
   color: #fde68a;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, transform 120ms ease;
+}
+
+button.dir-skill-tag:hover {
+  background: rgba(163, 230, 53, 0.18);
+  border-color: rgba(163, 230, 53, 0.65);
+  color: #f7fee7;
+  transform: translateY(-1px);
+}
+
+.dir-pb-card {
+  border-radius: 12px;
+  border: 1px solid rgba(163, 230, 53, 0.25);
+  background: rgba(10, 9, 16, 0.9);
+  padding: 11px 12px;
+  margin-bottom: 8px;
+}
+
+.dir-pb-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.dir-pb-fw {
+  font: 700 10px/1.2 ui-monospace, monospace;
+  color: #a3e635;
+  background: rgba(163, 230, 53, 0.12);
+  border: 1px solid rgba(163, 230, 53, 0.3);
+  padding: 3px 7px;
+  border-radius: 999px;
+}
+
+.dir-pb-steps {
+  margin: 6px 0;
+  padding-left: 18px;
+  font-size: 11.8px;
+  line-height: 1.48;
+  color: #e4dff0;
+}
+
+.dir-pb-list {
+  max-height: 410px;
+  overflow-y: auto;
+  padding-right: 2px;
 }
 
 /* Coluna Direita: Chat com o Diretor + Núcleo + Templates */

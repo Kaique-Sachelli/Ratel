@@ -1,13 +1,27 @@
 # Histórico de Versões e Atualizações – Ratel
 
 > **Política de Versionamento do Ratel**
-> - **Versão atual:** `V3.1` (`package.json`: `3.1.0` · Inicialização: `RATEL V3.1 · NEURAL ENGINE`)
+> - **Versão atual:** `V3.2` (`package.json`: `3.2.0` · Inicialização: `RATEL V3.2 · NEURAL ENGINE`)
 > - **Incremento padrão:** a cada nova funcionalidade ou melhoria solicitada e implementada, incrementar o número secundário (`V3.0` → `V3.1` → `V3.2` → …).
 > - **Mudança de geração (Major):** quando o usuário decidir virar de versão principal (ex.: `V4.0`), reiniciar o ciclo (`V4.0`, `V4.1`, …).
 > - **Checklist obrigatório a cada atualização implementada:**
 >   1. Registrar a nova versão com data e lista de mudanças neste `CHANGELOG.md`.
 >   2. Atualizar `"version"` em `package.json` (ex.: `3.1.0`).
 >   3. Atualizar `data-version="V3.x"` e o título do preloader (`RATEL V3.x · NEURAL ENGINE`) em `index.html` (lido automaticamente por `ratel-2-0-fx.js`).
+
+---
+
+## [V3.2] — 26/12/2026
+### Adicionado & Melhorado
+- **📘 50 Playbooks Metodológicos de Mercado (`director-playbooks.js`):**
+  - As 50 habilidades dos 12 especialistas deixaram de ser apenas títulos e passaram a ser **Playbooks estruturados** pesquisados em referências atuais de mercado (2025/2026): **JTBD 4 Forces**, **PAS + Hook-Retain-Reward** (40–125 caracteres), **Meta Andromeda + teste criativo 3-2-2** com guardrails de 3× CPA, **Google Ads STAG + negativação**, **Core Web Vitals (LCP/INP/CLS)**, **GA4 + Meta CAPI** com deduplicação `event_id` e taxonomia UTM minúscula, **BANT+ / SPIN / SPICED**, **Precificação por Valor em 3 planos + Mutual Action Plan**, **Onboarding TTFV** e **Unit Economics (CAC / LTV / Payback / NRR / WBR)**.
+  - Cada playbook contém **Framework**, **Objetivo**, **Passo a passo operacional**, **Formato obrigatório de saída** e **Checklist de qualidade**.
+- **Injeção automática de Playbooks nos prompts (`director-team.js`):**
+  - Quando o Diretor aciona um especialista, o motor seleciona automaticamente os playbooks mais aderentes ao pedido (ou executa o playbook exato escolhido via `forcedPlaybookId`) e injeta framework, etapas, formato e checklist diretamente no prompt do modelo.
+- **Navegador, Inspetor e Editor de Playbooks na UI (`director-team-ui.js` + `index.html` + `main.js` + `preload.js`):**
+  - Todas as tags de habilidades na Roda 3D agora são clicáveis para abrir o Playbook completo e executá-lo em 1 clique (`▶ Executar Playbook`).
+  - Nova sub-aba **`📘 Playbooks (50)`** com busca instantânea por nome/framework/especialista, edição de qualquer playbook existente, botão **Restaurar padrão** e criação de **novos playbooks personalizados** salvos em `director-team.json`.
+- **Inicialização atualizada:** preloader exibindo **`RATEL V3.2 · NEURAL ENGINE`** (`package.json` `3.2.0`).
 
 ---
 

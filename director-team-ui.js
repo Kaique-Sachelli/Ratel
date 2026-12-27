@@ -57,9 +57,73 @@
     });
   }
 
+  function getPlaybooksList() {
+    if (snapshot?.playbooks?.length) return snapshot.playbooks;
+    return catalog?.PLAYBOOKS || [];
+  }
+
+  function renderPlaybookDetail(pbId) {
+    const box = el('dir-inspector');
+    if (!box || !catalog) return;
+    const pb = getPlaybooksList().find((p) => p.id === pbId);
+    if (!pb) return;
+    const sp = catalog.SPECIALISTS.find((s) => s.id === pb.specialistId);
+    const sec = catalog.SECTORS.find((s) => s.id === pb.sectorId);
+    renderSectorStrip(null, sec?.id || null);
+
+    box.innerHTML = `
+      <div class="dir-inspector-head">
+        <div class="dir-inspector-title">📘 ${escapeHtml(pb.name)} <span class="dir-pb-fw">${escapeHtml(pb.framework)}</span></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button type="button" class="dir-btn-ghost" id="dir-pb-back">← Voltar ao especialista</button>
+          <button type="button" class="dir-btn-ghost" id="dir-pb-edit-btn">✏️ Editar</button>
+          <button type="button" class="dir-btn-primary" id="dir-pb-run-btn">▶ Executar Playbook</button>
+        </div>
+      </div>
+      <div class="dir-inspector-grid">
+        <div class="dir-info-box">
+          <small>Objetivo · ${sp ? `${sp.icon} ${escapeHtml(sp.name)}` : ''}</small>
+          <p>${escapeHtml(pb.objective)}</p>
+        </div>
+        <div class="dir-info-box">
+          <small>Formato obrigatório de saída</small>
+          <p>${escapeHtml(pb.outputFormat)}</p>
+        </div>
+      </div>
+      <div class="dir-info-box" style="margin-bottom:8px">
+        <small>Passo a passo do framework (${escapeHtml(pb.framework)})</small>
+        <ol class="dir-pb-steps">
+          ${(pb.steps || []).map((st) => `<li>${escapeHtml(st)}</li>`).join('')}
+        </ol>
+      </div>
+      <div class="dir-skills-wrap">
+        ${(pb.checklist || []).map((c) => `<span class="dir-skill-tag">✓ ${escapeHtml(c)}</span>`).join('')}
+      </div>
+    `;
+
+    el('dir-pb-back')?.addEventListener('click', () => {
+      if (sp) renderInspector('specialist', sp.id);
+      else renderInspector('director', 'director');
+    });
+    el('dir-pb-edit-btn')?.addEventListener('click', () => openPlaybookEditor(pb));
+    el('dir-pb-run-btn')?.addEventListener('click', () => {
+      setForcedTarget({
+        type: 'playbook',
+        id: pb.id,
+        specialistId: pb.specialistId,
+        label: `📘 ${pb.name} (${pb.framework})`
+      });
+    });
+  }
+
   function renderInspector(type = 'director', id = 'director') {
     const box = el('dir-inspector');
     if (!box || !catalog) return;
+
+    if (type === 'playbook') {
+      renderPlaybookDetail(id);
+      return;
+    }
 
     if (type === 'director') {
       const hub = catalog.DIRECTOR_HUB;
@@ -91,11 +155,11 @@
       const sec = catalog.SECTORS.find((s) => s.id === id);
       if (!sec) return;
       const sps = catalog.SPECIALISTS.filter((s) => s.sectorId === sec.id);
-      const skills = sps.flatMap((s) => s.skills);
+      const pbs = getPlaybooksList().filter((p) => p.sectorId === sec.id);
       renderSectorStrip(null, sec.id);
       box.innerHTML = `
         <div class="dir-inspector-head">
-          <div class="dir-inspector-title">${sec.icon} Setor: ${escapeHtml(sec.name)} <span class="dir-pill-stat">${sps.length} ESPECIALISTA(S) · ${skills.length} HABILIDADES</span></div>
+          <div class="dir-inspector-title">${sec.icon} Setor: ${escapeHtml(sec.name)} <span class="dir-pill-stat">${sps.length} ESPECIALISTA(S) · ${pbs.length} PLAYBOOKS</span></div>
           <button type="button" class="dir-btn-primary" id="dir-insp-trigger">▶ Acionar setor ${escapeHtml(sec.name)}</button>
         </div>
         <div class="dir-inspector-grid">
@@ -112,7 +176,7 @@
           ${sps.map((sp) => `<button type="button" class="dir-sector-chip" data-open-sp="${sp.id}">${sp.icon} ${escapeHtml(sp.name)} — ${escapeHtml(sp.role)}</button>`).join('')}
         </div>
         <div class="dir-skills-wrap">
-          ${skills.map((sk) => `<span class="dir-skill-tag">✦ ${escapeHtml(sk)}</span>`).join('')}
+          ${pbs.map((pb) => `<button type="button" class="dir-skill-tag" data-open-pb="${escapeHtml(pb.id)}" title="Clique para ver o framework e passo a passo">📘 ${escapeHtml(pb.name)}</button>`).join('')}
         </div>
       `;
       box.querySelectorAll('[data-open-sp]').forEach((b) => {
@@ -120,6 +184,9 @@
           wheel?.selectNode?.('specialist', b.dataset.openSp);
           renderInspector('specialist', b.dataset.openSp);
         });
+      });
+      box.querySelectorAll('[data-open-pb]').forEach((b) => {
+        b.addEventListener('click', () => renderPlaybookDetail(b.dataset.openPb));
       });
       el('dir-insp-trigger')?.addEventListener('click', () => {
         setForcedTarget({ type: 'sector', id: sec.id, label: `${sec.icon} Setor ${sec.name}` });
@@ -131,10 +198,11 @@
       const sp = catalog.SPECIALISTS.find((s) => s.id === id);
       if (!sp) return;
       const sec = catalog.SECTORS.find((s) => s.id === sp.sectorId);
+      const pbs = getPlaybooksList().filter((p) => p.specialistId === sp.id);
       renderSectorStrip(null, sec?.id || null);
       box.innerHTML = `
         <div class="dir-inspector-head">
-          <div class="dir-inspector-title">${sp.icon} ${escapeHtml(sp.name)} <span class="dir-pill-stat">${sec ? `${sec.icon} ${escapeHtml(sec.name).toUpperCase()}` : ''} · ${sp.skills.length} HABILIDADES</span></div>
+          <div class="dir-inspector-title">${sp.icon} ${escapeHtml(sp.name)} <span class="dir-pill-stat">${sec ? `${sec.icon} ${escapeHtml(sec.name).toUpperCase()}` : ''} · ${pbs.length} PLAYBOOKS</span></div>
           <button type="button" class="dir-btn-primary" id="dir-insp-trigger">▶ Acionar ${escapeHtml(sp.name)}</button>
         </div>
         <div class="dir-inspector-grid">
@@ -143,14 +211,17 @@
             <p>${escapeHtml(sp.summary)}</p>
           </div>
           <div class="dir-info-box">
-            <small>Como é feito</small>
+            <small>Como é feito (clique em um Playbook abaixo)</small>
             <p>${escapeHtml(sp.howItWorks)}</p>
           </div>
         </div>
         <div class="dir-skills-wrap">
-          ${sp.skills.map((sk) => `<span class="dir-skill-tag">✦ ${escapeHtml(sk)}</span>`).join('')}
+          ${pbs.map((pb) => `<button type="button" class="dir-skill-tag" data-open-pb="${escapeHtml(pb.id)}" title="${escapeHtml(pb.framework)}">📘 ${escapeHtml(pb.name)} · <small style="opacity:.8">${escapeHtml(pb.framework.split('(')[0].trim())}</small></button>`).join('')}
         </div>
       `;
+      box.querySelectorAll('[data-open-pb]').forEach((b) => {
+        b.addEventListener('click', () => renderPlaybookDetail(b.dataset.openPb));
+      });
       el('dir-insp-trigger')?.addEventListener('click', () => {
         setForcedTarget({ type: 'specialist', id: sp.id, label: `${sp.icon} ${sp.name}` });
       });
@@ -180,8 +251,102 @@
       b.classList.toggle('on', b.dataset.dirSubtab === tab);
     });
     if (el('dir-pane-chat')) el('dir-pane-chat').hidden = tab !== 'chat';
+    if (el('dir-pane-playbooks')) el('dir-pane-playbooks').hidden = tab !== 'playbooks';
     if (el('dir-pane-core')) el('dir-pane-core').hidden = tab !== 'core';
     if (el('dir-pane-templates')) el('dir-pane-templates').hidden = tab !== 'templates';
+    if (tab === 'playbooks') renderPlaybooksBrowser();
+  }
+
+  function openPlaybookEditor(pb = null) {
+    switchSubtab('playbooks');
+    const form = el('dir-pb-editor-form');
+    if (!form) return;
+    form.hidden = false;
+    el('dir-pb-id').value = pb?.id || '';
+    el('dir-pb-name').value = pb?.name || '';
+    el('dir-pb-specialist').value = pb?.specialistId || catalog.SPECIALISTS[0].id;
+    el('dir-pb-framework').value = pb?.framework || '';
+    el('dir-pb-objective').value = pb?.objective || '';
+    el('dir-pb-steps').value = (pb?.steps || []).join('\n');
+    el('dir-pb-output').value = pb?.outputFormat || '';
+    el('dir-pb-checklist').value = (pb?.checklist || []).join('\n');
+    el('dir-pb-name').focus();
+  }
+
+  function renderPlaybooksBrowser() {
+    const listEl = el('dir-pb-browser-list');
+    const countEl = el('dir-pb-count');
+    const spSelect = el('dir-pb-specialist');
+    if (spSelect && !spSelect.options.length && catalog) {
+      spSelect.innerHTML = catalog.SPECIALISTS
+        .map((s) => `<option value="${escapeHtml(s.id)}">${s.icon} ${escapeHtml(s.name)}</option>`)
+        .join('');
+    }
+    const all = getPlaybooksList();
+    if (countEl) countEl.textContent = String(all.length);
+    if (!listEl) return;
+
+    const q = String(el('dir-pb-search')?.value || '').trim().toLowerCase();
+    const filtered = all.filter((p) => {
+      if (!q) return true;
+      const sp = catalog?.SPECIALISTS.find((s) => s.id === p.specialistId);
+      const hay = `${p.name} ${p.framework} ${p.objective} ${sp?.name || ''}`.toLowerCase();
+      return hay.includes(q);
+    });
+
+    if (!filtered.length) {
+      listEl.innerHTML = '<div class="as-empty">Nenhum playbook encontrado para essa busca.</div>';
+      return;
+    }
+
+    listEl.innerHTML = filtered
+      .map((pb) => {
+        const sp = catalog?.SPECIALISTS.find((s) => s.id === pb.specialistId);
+        return `
+          <div class="dir-pb-card">
+            <div class="dir-pb-meta">
+              <strong style="font-size:12.5px;color:#f8f6f1">📘 ${escapeHtml(pb.name)}</strong>
+              <span class="dir-pb-fw">${escapeHtml(pb.framework)}</span>
+            </div>
+            <div style="font-size:11px;color:#a9a1b8;margin-bottom:6px">${sp ? `${sp.icon} ${escapeHtml(sp.name)}` : ''}${pb.isCustom ? ' · ✨ Personalizado' : ''}</div>
+            <p style="margin:0 0 8px;font-size:11.8px;color:#ded9e8;line-height:1.45">${escapeHtml(pb.objective)}</p>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button type="button" class="dir-btn-ghost" data-pb-view="${escapeHtml(pb.id)}">👁️ Ver passos</button>
+              <button type="button" class="dir-btn-ghost" data-pb-run="${escapeHtml(pb.id)}">▶ Executar</button>
+              <button type="button" class="dir-btn-ghost" data-pb-edit="${escapeHtml(pb.id)}">✏️ Editar</button>
+              ${pb.isCustom ? `<button type="button" class="dir-btn-ghost" data-pb-reset="${escapeHtml(pb.id)}">↺ Restaurar</button>` : ''}
+            </div>
+          </div>`;
+      })
+      .join('');
+
+    listEl.querySelectorAll('[data-pb-view]').forEach((b) => {
+      b.addEventListener('click', () => renderPlaybookDetail(b.dataset.pbView));
+    });
+    listEl.querySelectorAll('[data-pb-run]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const pb = all.find((x) => x.id === b.dataset.pbRun);
+        if (pb) {
+          setForcedTarget({ type: 'playbook', id: pb.id, specialistId: pb.specialistId, label: `📘 ${pb.name}` });
+        }
+      });
+    });
+    listEl.querySelectorAll('[data-pb-edit]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const pb = all.find((x) => x.id === b.dataset.pbEdit);
+        if (pb) openPlaybookEditor(pb);
+      });
+    });
+    listEl.querySelectorAll('[data-pb-reset]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        const res = await api?.directorResetPlaybook?.(b.dataset.pbReset);
+        if (res?.snapshot) {
+          snapshot = res.snapshot;
+          renderPlaybooksBrowser();
+          if (typeof root.toast === 'function') root.toast('↺ Playbook restaurado ao padrão.');
+        }
+      });
+    });
   }
 
   function renderProfiles() {
@@ -369,8 +534,9 @@
         request: req,
         model,
         ollamaHost,
-        forcedSpecialistId: forcedTarget?.type === 'specialist' ? forcedTarget.id : '',
-        forcedSectorId: forcedTarget?.type === 'sector' ? forcedTarget.id : ''
+        forcedSpecialistId: forcedTarget?.type === 'specialist' ? forcedTarget.id : (forcedTarget?.specialistId || ''),
+        forcedSectorId: forcedTarget?.type === 'sector' ? forcedTarget.id : '',
+        forcedPlaybookId: forcedTarget?.type === 'playbook' ? forcedTarget.id : ''
       });
       if (res?.ok && res.snapshot) {
         snapshot = res.snapshot;
@@ -480,6 +646,34 @@
       }
     });
 
+    el('dir-pb-search')?.addEventListener('input', () => renderPlaybooksBrowser());
+    el('dir-pb-new-btn')?.addEventListener('click', () => openPlaybookEditor(null));
+    el('dir-pb-cancel-btn')?.addEventListener('click', () => {
+      if (el('dir-pb-editor-form')) el('dir-pb-editor-form').hidden = true;
+    });
+    el('dir-pb-editor-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const res = await api?.directorSavePlaybook?.({
+        id: el('dir-pb-id')?.value || '',
+        specialistId: el('dir-pb-specialist')?.value || '',
+        name: el('dir-pb-name')?.value || '',
+        framework: el('dir-pb-framework')?.value || '',
+        objective: el('dir-pb-objective')?.value || '',
+        steps: el('dir-pb-steps')?.value || '',
+        outputFormat: el('dir-pb-output')?.value || '',
+        checklist: el('dir-pb-checklist')?.value || ''
+      });
+      if (res?.ok && res.snapshot) {
+        snapshot = res.snapshot;
+        if (el('dir-pb-editor-form')) el('dir-pb-editor-form').hidden = true;
+        renderPlaybooksBrowser();
+        if (res.playbook?.id) renderPlaybookDetail(res.playbook.id);
+        if (typeof root.toast === 'function') root.toast(`📘 Playbook "${res.playbook?.name}" salvo!`);
+      } else if (res?.error && typeof root.toast === 'function') {
+        root.toast(res.error);
+      }
+    });
+
     // Progresso em tempo real da roda 3D durante execução
     if (api?.onDirectorProgress) {
       api.onDirectorProgress((ev) => {
@@ -509,6 +703,7 @@
         snapshot = await api.directorLoad();
         renderProfiles();
         renderTemplates();
+        renderPlaybooksBrowser();
         renderRuns();
       } catch (_) {}
     }

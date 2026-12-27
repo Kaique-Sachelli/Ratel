@@ -3245,6 +3245,17 @@ ipcMain.handle('director:delete-template', async (_e, templateId) => ({
   ok: true,
   snapshot: getDirectorTeamStore().deleteTemplate(templateId)
 }));
+ipcMain.handle('director:save-playbook', async (_e, payload) => {
+  try {
+    return { ok: true, ...getDirectorTeamStore().savePlaybook(payload) };
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Erro ao salvar playbook.' };
+  }
+});
+ipcMain.handle('director:reset-playbook', async (_e, playbookId) => ({
+  ok: true,
+  snapshot: getDirectorTeamStore().resetPlaybook(playbookId)
+}));
 ipcMain.handle('director:stop', async () => {
   if (activeDirectorAbort) {
     try { activeDirectorAbort.abort(); } catch (_) {}
@@ -3274,6 +3285,7 @@ ipcMain.handle('director:run', async (event, payload = {}) => {
       request: payload.request,
       forcedSpecialistId: payload.forcedSpecialistId || '',
       forcedSectorId: payload.forcedSectorId || '',
+      forcedPlaybookId: payload.forcedPlaybookId || '',
       onProgress: sendProgress,
       llmCall: async ({ systemPrompt, userPrompt }) => {
         const r = await fetch(`${host}/api/chat`, {

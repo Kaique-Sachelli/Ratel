@@ -9,12 +9,17 @@
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory();
+    module.exports = factory(require('./director-playbooks'));
   } else {
-    root.RatelDirectorCatalog = factory();
+    root.RatelDirectorCatalog = factory(root.RatelDirectorPlaybooks || null);
   }
-})(typeof globalThis !== 'undefined' ? globalThis : window, function () {
+})(typeof globalThis !== 'undefined' ? globalThis : window, function (PlaybooksLib) {
   'use strict';
+
+  const PLAYBOOKS_BASE = PlaybooksLib?.PLAYBOOKS || [];
+  const getAllPlaybooks = PlaybooksLib?.getAllPlaybooks || (() => []);
+  const getPlaybooksBySpecialist = PlaybooksLib?.getPlaybooksBySpecialist || (() => []);
+  const formatPlaybookForPrompt = PlaybooksLib?.formatPlaybookForPrompt || (() => '');
 
   const DIRECTOR_HUB = Object.freeze({
     id: 'director',
@@ -303,8 +308,30 @@
     }
   ]);
 
-  function getTotalSkillsCount() {
+  function getTotalSkillsCount(customPlaybooks = []) {
+    if (PLAYBOOKS_BASE.length) return getAllPlaybooks(customPlaybooks).length;
     return SPECIALISTS.reduce((sum, s) => sum + (Array.isArray(s.skills) ? s.skills.length : 0), 0);
+  }
+
+  function selectPlaybooksForSpecialist(specialist, requestText, { customPlaybooks = [], forcedPlaybookId = '', limit = 2 } = {}) {
+    const list = getPlaybooksBySpecialist(specialist.id, customPlaybooks);
+    if (!list.length) return [];
+    if (forcedPlaybookId) {
+      const exact = list.find((p) => p.id === forcedPlaybookId);
+      if (exact) return [exact];
+    }
+    const norm = stripAccents(requestText);
+    const scored = list.map((pb, idx) => {
+      let score = 0;
+      const bag = stripAccents(`${pb.name} ${pb.framework} ${pb.objective}`);
+      const tokens = bag.split(/[^a-z0-9]+/).filter((w) => w.length >= 4);
+      for (const w of new Set(tokens)) {
+        if (norm.includes(w)) score += 2;
+      }
+      return { pb, score, idx };
+    });
+    scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
+    return scored.slice(0, Math.max(1, limit)).map((x) => x.pb);
   }
 
   function createDefaultProfiles() {
@@ -396,19 +423,25 @@
     ].join('\n') + tplText;
   }
 
-  function buildSpecialistSystemPrompt(specialist, sector, profile, winningTemplates = []) {
+  function buildSpecialistSystemPrompt(specialist, sector, profile, winningTemplates = [], activePlaybooks = []) {
+    const pbBlock = (Array.isArray(activePlaybooks) && activePlaybooks.length)
+      ? '\n\nPLAYBOOKS METODOLÓGICOS ATIVOS (SIGA RIGOROSAMENTE):\n' +
+        activePlaybooks.map((pb) => formatPlaybookForPrompt(pb)).join('\n\n')
+      : '';
+
     return [
       `Você é o especialista "${specialist.name}" do setor "${sector?.name || specialist.sectorId}" na Equipe IA do Ratel.`,
       `Papel: ${specialist.role}.`,
       `Habilidades sob sua responsabilidade: ${specialist.skills.join('; ')}.`,
       '',
       buildCompanyContextBlock(profile, winningTemplates),
+      pbBlock,
       '',
       'REGRAS DE RESPOSTA:',
       '- Responda em português brasileiro natural, objetivo e pronto para uso real (sem enrolação).',
-      '- Entregue material prático (ex.: tabela, roteiro, copy pronta, checklist ou proposta) respeitando estritamente a VOZ e as REGRAS da empresa.',
+      '- Aplique o Framework, o Passo a Passo, o Formato de Saída e o Checklist do Playbook ativo respeitando estritamente a VOZ e as REGRAS da empresa.',
       '- Lembre-se que a última palavra e aprovação final são sempre do humano.'
-    ].join('\n');
+    ].filter(Boolean).join('\n');
   }
 
   // =========================================================================
@@ -431,9 +464,10 @@
       _defaultState() {
         const profiles = createDefaultProfiles();
         return {
-          version: 1,
+          version: 2,
           activeProfileId: profiles[0].id,
           profiles,
+          customPlaybooks: [],
           winningTemplates: [],
           runs: []
         };
@@ -445,9 +479,10 @@
             const parsed = JSON.parse(fs.readFileSync(this.filePath, 'utf8'));
             if (parsed && Array.isArray(parsed.profiles) && parsed.profiles.length) {
               return {
-                version: 1,
+                version: 2,
                 activeProfileId: parsed.activeProfileId || parsed.profiles[0].id,
                 profiles: parsed.profiles,
+                customPlaybooks: Array.isArray(parsed.customPlaybooks) ? parsed.customPlaybooks : [],
                 winningTemplates: Array.isArray(parsed.winningTemplates) ? parsed.winningTemplates : [],
                 runs: Array.isArray(parsed.runs) ? parsed.runs : []
               };
@@ -471,18 +506,65 @@
         );
       }
 
+      getAllPlaybooks() {
+        return getAllPlaybooks(this.state.customPlaybooks);
+      }
+
       getSnapshot() {
+        const playbooks = this.getAllPlaybooks();
         return {
           hub: DIRECTOR_HUB,
           sectors: SECTORS,
           specialists: SPECIALISTS,
-          totalSkills: getTotalSkillsCount(),
+          playbooks,
+          totalSkills: playbooks.length || getTotalSkillsCount(),
           activeProfileId: this.state.activeProfileId,
           activeProfile: this.getActiveProfile(),
           profiles: this.state.profiles,
           winningTemplates: this.state.winningTemplates,
           runs: this.state.runs.slice(0, 25)
         };
+      }
+
+      savePlaybook(input = {}) {
+        const name = String(input.name || '').trim();
+        const specialistId = String(input.specialistId || '').trim();
+        if (!name) throw new Error('Informe o nome da habilidade/playbook.');
+        const sp = SPECIALISTS.find((s) => s.id === specialistId);
+        if (!sp) throw new Error('Especialista inválido para o playbook.');
+
+        const id = String(input.id || '').trim() || `sk_custom_${crypto.randomBytes(3).toString('hex')}`;
+        const steps = Array.isArray(input.steps)
+          ? input.steps.map((s) => String(s || '').trim()).filter(Boolean)
+          : String(input.steps || '').split(/\r?\n/).map((s) => s.replace(/^\d+[.)]\s*/, '').trim()).filter(Boolean);
+        const checklist = Array.isArray(input.checklist)
+          ? input.checklist.map((s) => String(s || '').trim()).filter(Boolean)
+          : String(input.checklist || '').split(/\r?\n|;/).map((s) => s.replace(/^[-•*]\s*/, '').trim()).filter(Boolean);
+
+        const pb = {
+          id,
+          specialistId: sp.id,
+          sectorId: sp.sectorId,
+          name,
+          framework: String(input.framework || 'Playbook Personalizado').trim(),
+          objective: String(input.objective || '').trim(),
+          steps: steps.length ? steps : ['Executar etapa principal com foco no objetivo da empresa.'],
+          outputFormat: String(input.outputFormat || 'Entrega prática e estruturada em Markdown.').trim(),
+          checklist: checklist.length ? checklist : ['Alinhado à Voz e Regras do núcleo'],
+          isCustom: true
+        };
+
+        const idx = this.state.customPlaybooks.findIndex((p) => p.id === id);
+        if (idx >= 0) this.state.customPlaybooks[idx] = pb;
+        else this.state.customPlaybooks.push(pb);
+        this._save();
+        return { playbook: pb, snapshot: this.getSnapshot() };
+      }
+
+      resetPlaybook(playbookId) {
+        this.state.customPlaybooks = this.state.customPlaybooks.filter((p) => p.id !== playbookId);
+        this._save();
+        return this.getSnapshot();
       }
 
       saveProfile(input = {}) {
@@ -583,6 +665,7 @@
         request,
         forcedSpecialistId = '',
         forcedSectorId = '',
+        forcedPlaybookId = '',
         llmCall,
         onProgress = () => {}
       }) {
@@ -596,8 +679,15 @@
         );
         const runId = `dir_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`;
 
+        let effectiveForcedSp = forcedSpecialistId;
+        if (!effectiveForcedSp && forcedPlaybookId) {
+          const allPbs = getAllPlaybooks(this.state.customPlaybooks);
+          const foundPb = allPbs.find((p) => p.id === forcedPlaybookId);
+          if (foundPb) effectiveForcedSp = foundPb.specialistId;
+        }
+
         const selected = routeSpecialistsForRequest(cleanReq, {
-          forcedSpecialistId,
+          forcedSpecialistId: effectiveForcedSp,
           forcedSectorId,
           maxSpecialists: 3
         });
@@ -617,6 +707,11 @@
         for (let i = 0; i < selected.length; i++) {
           const sp = selected[i];
           const sector = SECTORS.find((sec) => sec.id === sp.sectorId) || SECTORS[0];
+          const activePlaybooks = selectPlaybooksForSpecialist(sp, cleanReq, {
+            customPlaybooks: this.state.customPlaybooks,
+            forcedPlaybookId: i === 0 ? forcedPlaybookId : '',
+            limit: forcedPlaybookId ? 1 : 2
+          });
 
           onProgress({
             runId,
@@ -627,21 +722,23 @@
             activeSpecialistId: sp.id,
             specialistName: sp.name,
             sectorName: sector.name,
-            label: `${sp.icon} ${sp.name} (${sector.name}) atuando… [${i + 1}/${selected.length}]`
+            playbooks: activePlaybooks.map((p) => p.name),
+            label: `${sp.icon} ${sp.name} (${sector.name}) aplicando ${activePlaybooks[0]?.framework || 'playbook'}… [${i + 1}/${selected.length}]`
           });
 
-          const sysPrompt = buildSpecialistSystemPrompt(sp, sector, profile, profileTemplates);
+          const sysPrompt = buildSpecialistSystemPrompt(sp, sector, profile, profileTemplates, activePlaybooks);
           const userMsg = [
             `OBJETIVO DO USUÁRIO: ${cleanReq}`,
             priorContext ? `\nENTREGAS ANTERIORES DA EQUIPE NESTA RODADA:\n${priorContext}` : '',
-            `\nExecute sua parte como ${sp.name} (${sector.name}) usando suas habilidades: ${sp.skills.join(', ')}. Seja direto, prático e pronto para aprovação.`
+            `\nExecute sua parte como ${sp.name} (${sector.name}) seguindo rigorosamente o Playbook ativo (${activePlaybooks.map((p) => `${p.name} [${p.framework}]`).join(' + ') || sp.skills.join(', ')}).`
           ].filter(Boolean).join('\n');
 
           const output = String(await llmCall({
             systemPrompt: sysPrompt,
             userPrompt: userMsg,
             specialist: sp,
-            sector
+            sector,
+            playbooks: activePlaybooks
           }) || '').trim();
 
           steps.push({
@@ -650,7 +747,7 @@
             specialistIcon: sp.icon,
             sectorId: sector.id,
             sectorName: sector.name,
-            skillsUsed: sp.skills,
+            skillsUsed: activePlaybooks.length ? activePlaybooks.map((p) => `${p.name} (${p.framework})`) : sp.skills,
             output
           });
 
@@ -715,6 +812,11 @@
     DIRECTOR_HUB,
     SECTORS,
     SPECIALISTS,
+    PLAYBOOKS: PLAYBOOKS_BASE,
+    getAllPlaybooks,
+    getPlaybooksBySpecialist,
+    formatPlaybookForPrompt,
+    selectPlaybooksForSpecialist,
     getTotalSkillsCount,
     createDefaultProfiles,
     routeSpecialistsForRequest,

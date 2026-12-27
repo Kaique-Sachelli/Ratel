@@ -31,13 +31,13 @@
     })();
   </script>
 </head>
-<body data-ratel2="true" data-version="V3.1">
+<body data-ratel2="true" data-version="V3.2">
   <div id="r2-preloader" class="r2-preloader" aria-hidden="true">
     <canvas class="r2-preloader-canvas" id="r2-preloader-canvas"></canvas>
     <div class="r2-preloader-logo" id="r2-preloader-logo">
       <svg width="64" height="64" viewBox="40 40 240 240" aria-hidden="true"><rect x="41" y="41" width="238" height="238" rx="51" fill="var(--logo-bg, #E8A317)" stroke="var(--logo-edge, #E8A317)" stroke-width="2"/><circle cx="110" cy="118" r="13" fill="var(--logo-face, #14110F)"/><circle cx="210" cy="118" r="13" fill="var(--logo-face, #14110F)"/><ellipse cx="160" cy="168" rx="62" ry="58" fill="var(--logo-face, #14110F)"/><path d="M98 162 Q98 102 160 100 Q222 102 222 162 Q192 138 160 140 Q128 138 98 162 Z" fill="var(--logo-coat, #E8E6E1)"/><g class="eyes"><circle cx="138" cy="176" r="5" fill="var(--logo-eyes, #E8A317)"/><circle cx="182" cy="176" r="5" fill="var(--logo-eyes, #E8A317)"/></g><ellipse cx="160" cy="205" rx="11" ry="7" fill="var(--logo-coat, #E8E6E1)"/></svg>
     </div>
-    <div class="r2-preloader-title" id="r2-preloader-title">RATEL V3.1 · NEURAL ENGINE</div>
+    <div class="r2-preloader-title" id="r2-preloader-title">RATEL V3.2 · NEURAL ENGINE</div>
     <div class="r2-preloader-bar" id="r2-preloader-bar"><i></i></div>
     <div class="r2-preloader-sub" id="r2-preloader-sub">Inicializando motor local…</div>
   </div>
@@ -430,12 +430,12 @@
             <div class="dir-shell">
               <div class="dir-topbar">
                 <div class="dir-topbar-left">
-                  <span class="as-eyebrow">EQUIPE IA CIRCULAR · RATEL V3.1</span>
-                  <h2>🏛️ Diretor &amp; 12 Especialistas (50 Habilidades)</h2>
+                  <span class="as-eyebrow">EQUIPE IA CIRCULAR · RATEL V3.2</span>
+                  <h2>🏛️ Diretor &amp; 12 Especialistas (50 Playbooks)</h2>
                   <p>Marketing e vendas em círculo: você fala só com o Diretor, acompanha a roda 3D atuando em tempo real e mantém a palavra final.</p>
                 </div>
                 <div class="dir-topbar-controls">
-                  <span class="dir-pill-stat">7 SETORES · 12 ESPECIALISTAS · 50 HABILIDADES</span>
+                  <span class="dir-pill-stat">7 SETORES · 12 ESPECIALISTAS · 50 PLAYBOOKS</span>
                   <select id="dir-profile-select" class="dir-select" aria-label="Empresa ativa"></select>
                   <button type="button" class="dir-btn-ghost" id="dir-new-profile-btn">+ Nova Empresa</button>
                 </div>
@@ -469,6 +469,7 @@
                 <div class="dir-panel-card">
                   <div class="dir-subtabs" role="tablist">
                     <button type="button" class="dir-subtab on" data-dir-subtab="chat">👑 Chat Diretor</button>
+                    <button type="button" class="dir-subtab" data-dir-subtab="playbooks">📘 Playbooks (<span id="dir-pb-count">50</span>)</button>
                     <button type="button" class="dir-subtab" data-dir-subtab="core">⚙️ Núcleo (Voz/Oferta)</button>
                     <button type="button" class="dir-subtab" data-dir-subtab="templates">⭐ Modelos (<span id="dir-tpl-count">0</span>)</button>
                   </div>
@@ -495,6 +496,32 @@
                     </form>
 
                     <div id="dir-runs-feed" class="dir-runs-feed" style="margin-top:10px"></div>
+                  </div>
+
+                  <div id="dir-pane-playbooks" hidden>
+                    <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap">
+                      <input type="search" id="dir-pb-search" class="dir-select" style="flex:1;min-width:160px" placeholder="Buscar playbook, framework ou especialista…" aria-label="Buscar playbooks">
+                      <button type="button" class="dir-btn-primary" id="dir-pb-new-btn">+ Nova Habilidade</button>
+                    </div>
+
+                    <form id="dir-pb-editor-form" hidden style="margin-bottom:12px;padding:12px;border-radius:14px;border:1px solid rgba(232,163,23,0.35);background:rgba(16,13,26,0.92)">
+                      <input type="hidden" id="dir-pb-id">
+                      <div class="dir-field"><label>Nome do Playbook / Habilidade</label><input type="text" id="dir-pb-name" required placeholder="Ex.: Auditoria de Funil de WhatsApp"></div>
+                      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+                        <div class="dir-field"><label>Especialista Responsável</label><select id="dir-pb-specialist" class="dir-select" style="width:100%"></select></div>
+                        <div class="dir-field"><label>Framework / Metodologia</label><input type="text" id="dir-pb-framework" required placeholder="Ex.: SPIN + BANT+"></div>
+                      </div>
+                      <div class="dir-field"><label>Objetivo</label><input type="text" id="dir-pb-objective" required placeholder="O que este playbook entrega na prática"></div>
+                      <div class="dir-field"><label>Passo a passo (1 passo por linha)</label><textarea id="dir-pb-steps" rows="4" required placeholder="1. Primeiro passo&#10;2. Segundo passo"></textarea></div>
+                      <div class="dir-field"><label>Formato obrigatório de saída</label><input type="text" id="dir-pb-output" placeholder="Ex.: Tabela + Checklist + 3 variações de copy"></div>
+                      <div class="dir-field"><label>Checklist de qualidade (1 critério por linha)</label><textarea id="dir-pb-checklist" rows="3" placeholder="Linguagem sem clichês&#10;CTA único e claro"></textarea></div>
+                      <div style="display:flex;gap:8px;justify-content:flex-end">
+                        <button type="button" class="dir-btn-ghost" id="dir-pb-cancel-btn">Cancelar</button>
+                        <button type="submit" class="dir-btn-primary">💾 Salvar Playbook</button>
+                      </div>
+                    </form>
+
+                    <div id="dir-pb-browser-list" class="dir-pb-list"></div>
                   </div>
 
                   <div id="dir-pane-core" hidden>
@@ -2042,6 +2069,7 @@
   <script src="app.js"></script>
   <script src="memory-ui.js"></script>
   <script src="agent-studio-ui.js"></script>
+  <script src="director-playbooks.js"></script>
   <script src="director-team.js"></script>
   <script src="director-wheel-3d.js"></script>
   <script src="director-team-ui.js"></script>

@@ -382,6 +382,8 @@ contextBridge.exposeInMainWorld('ratelDesktop', {
   directorApproveRun: (runId, status) => ipcRenderer.invoke('director:approve-run', { runId, status }),
   directorPromoteTemplate: (payload) => ipcRenderer.invoke('director:promote-template', payload || {}),
   directorDeleteTemplate: (templateId) => ipcRenderer.invoke('director:delete-template', templateId),
+  directorSavePlaybook: (payload) => ipcRenderer.invoke('director:save-playbook', payload || {}),
+  directorResetPlaybook: (playbookId) => ipcRenderer.invoke('director:reset-playbook', playbookId),
   onDirectorProgress: (callback) => {
     const listener = (_event, data) => {
       if (typeof callback === 'function') callback(data);
