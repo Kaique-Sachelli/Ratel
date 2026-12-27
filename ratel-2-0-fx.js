@@ -89,7 +89,8 @@
     }
 
     const barFill = bar?.querySelector('i');
-    const finalLabel = 'RATEL 2.0 · NEURAL ENGINE';
+    const versionTag = document.body?.dataset?.version || 'V3.0';
+    const finalLabel = `RATEL ${versionTag} · NEURAL ENGINE`;
     const glyphs = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789◈⚡';
     const phases = [
       'Inicializando motor local…',

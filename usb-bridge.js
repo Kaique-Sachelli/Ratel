@@ -11,22 +11,27 @@ const MONITOR_PORT = 4791;
 const NODE_PACKAGE = 'com.ratel.node';
 const NODE_ACTIVITY = 'com.ratel.node/.MainActivity';
 
-function findAdbBinary() {
+function findAdbBinary(rootDir = '') {
+  const exe = process.platform === 'win32' ? 'adb.exe' : 'adb';
   const candidates = [];
+  if (rootDir) {
+    candidates.push(path.join(rootDir, 'vendor', 'platform-tools', exe));
+  }
+  candidates.push(path.join(__dirname, 'vendor', 'platform-tools', exe));
   const envSdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || '';
   if (envSdk) {
-    candidates.push(path.join(envSdk, 'platform-tools', process.platform === 'win32' ? 'adb.exe' : 'adb'));
+    candidates.push(path.join(envSdk, 'platform-tools', exe));
   }
   const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
   candidates.push(
-    path.join(localAppData, 'Android', 'Sdk', 'platform-tools', process.platform === 'win32' ? 'adb.exe' : 'adb'),
+    path.join(localAppData, 'Android', 'Sdk', 'platform-tools', exe),
     path.join(os.homedir(), 'Android', 'Sdk', 'platform-tools', 'adb')
   );
 
   for (const c of candidates) {
     if (c && fs.existsSync(c)) return c;
   }
-  return process.platform === 'win32' ? 'adb.exe' : 'adb';
+  return exe;
 }
 
 function findNodeApk(rootDir) {
@@ -93,7 +98,7 @@ class UsbBridgeManager {
     this.configPath = path.join(this.dataDir, 'usb-bridge.json');
     this.getLanWorker = typeof getLanWorker === 'function' ? getLanWorker : () => null;
     this.execFileImpl = execFileImpl;
-    this.adbPath = findAdbBinary();
+    this.adbPath = findAdbBinary(this.rootDir);
     this.assignments = this._loadAssignments(); // { aiSerial, monitorSerial }
   }
 
@@ -134,6 +139,10 @@ class UsbBridgeManager {
   }
 
   async checkAdb() {
+    if (!this.adbPath || (path.isAbsolute(this.adbPath) && !fs.existsSync(this.adbPath)) || !path.isAbsolute(this.adbPath)) {
+      const detected = findAdbBinary(this.rootDir);
+      if (detected) this.adbPath = detected;
+    }
     try {
       const { stdout } = await this.runAdb(['version'], 5000);
       const ver = stdout.split(/\r?\n/)[0] || 'ADB disponível';

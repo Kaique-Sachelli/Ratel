@@ -1,0 +1,524 @@
+/* ============================================================================
+ * Ratel V3.1 — Diretor & Equipe IA (Roda 3D Interativa + 12 Especialistas)
+ * Estética: Ratel 2.0 (Obsidiana + Ouro Mel) × Roda Circular do Vídeo (Lima Neon)
+ * ============================================================================ */
+
+.as-layout.director-full {
+  grid-template-columns: 1fr !important;
+}
+
+.as-layout.director-full .as-chat {
+  display: none !important;
+}
+
+.dir-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-bottom: 24px;
+}
+
+.dir-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: linear-gradient(145deg, rgba(22, 19, 32, 0.96), rgba(12, 11, 18, 0.96));
+  border: 1px solid rgba(163, 230, 53, 0.24);
+}
+
+.dir-topbar-left h2 {
+  margin: 2px 0 3px;
+  font-size: 18px;
+  color: #f8f6f1;
+}
+
+.dir-topbar-left p {
+  margin: 0;
+  font-size: 12px;
+  color: #a9a1b8;
+}
+
+.dir-topbar-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dir-select {
+  background: rgba(10, 9, 15, 0.92);
+  color: #f4f1ea;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  padding: 7px 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.dir-pill-stat {
+  font: 700 10.5px/1 ui-monospace, monospace;
+  letter-spacing: 0.06em;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(163, 230, 53, 0.12);
+  border: 1px solid rgba(163, 230, 53, 0.35);
+  color: #d9f99d;
+}
+
+.dir-main-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.32fr) minmax(340px, 0.95fr);
+  gap: 14px;
+  align-items: start;
+}
+
+@media (max-width: 1080px) {
+  .dir-main-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Palco da Roda 3D */
+.dir-stage-card {
+  border-radius: 18px;
+  background: radial-gradient(circle at 50% 42%, #151421 0%, #09080f 75%);
+  border: 1px solid rgba(232, 163, 23, 0.24);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.dir-stage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(10, 9, 15, 0.72);
+}
+
+.dir-live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font: 700 11px/1.2 ui-monospace, monospace;
+  color: #e2e8f0;
+}
+
+.dir-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #a3e635;
+  box-shadow: 0 0 8px rgba(163, 230, 53, 0.8);
+}
+
+.dir-live-badge.running .dir-live-dot {
+  background: #e8a317;
+  box-shadow: 0 0 12px rgba(232, 163, 23, 0.95);
+}
+
+.dir-cam-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.dir-cam-btn {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: #e6e1ef;
+  border-radius: 8px;
+  padding: 5px 9px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.dir-cam-btn:hover,
+.dir-cam-btn.on {
+  background: rgba(163, 230, 53, 0.18);
+  border-color: rgba(163, 230, 53, 0.6);
+  color: #ecfccb;
+}
+
+.dir-wheel-wrap {
+  position: relative;
+  width: 100%;
+  height: 410px;
+}
+
+.dir-wheel-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+
+.dir-wheel-hint {
+  position: absolute;
+  left: 12px;
+  bottom: 10px;
+  font: 600 10.5px/1.2 ui-monospace, monospace;
+  color: rgba(203, 213, 225, 0.72);
+  background: rgba(8, 8, 13, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 5px 9px;
+  border-radius: 999px;
+  pointer-events: none;
+}
+
+/* Barra rápida dos 7 setores clicáveis */
+.dir-sector-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(9, 8, 14, 0.78);
+}
+
+.dir-sector-chip {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  color: #ddd6e8;
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.dir-sector-chip:hover,
+.dir-sector-chip.on {
+  border-color: rgba(163, 230, 53, 0.7);
+  background: rgba(163, 230, 53, 0.16);
+  color: #ffffff;
+}
+
+.dir-sector-chip.acting {
+  border-color: #e8a317;
+  background: rgba(232, 163, 23, 0.24);
+  color: #fef3c7;
+}
+
+/* Inspector Card (abre explicação da área/especialista clicado) */
+.dir-inspector {
+  margin: 0 14px 14px;
+  padding: 13px 15px;
+  border-radius: 14px;
+  background: rgba(18, 16, 28, 0.92);
+  border: 1px solid rgba(163, 230, 53, 0.25);
+}
+
+.dir-inspector-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.dir-inspector-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #f8f6f1;
+}
+
+.dir-inspector-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+@media (max-width: 740px) {
+  .dir-inspector-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.dir-info-box {
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.dir-info-box small {
+  display: block;
+  font: 700 9.5px/1 ui-monospace, monospace;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: #a3e635;
+  margin-bottom: 5px;
+}
+
+.dir-info-box p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.48;
+  color: #dcd6e7;
+}
+
+.dir-skills-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dir-skill-tag {
+  font-size: 11px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: rgba(232, 163, 23, 0.11);
+  border: 1px solid rgba(232, 163, 23, 0.26);
+  color: #fde68a;
+}
+
+/* Coluna Direita: Chat com o Diretor + Núcleo + Templates */
+.dir-panel-card {
+  border-radius: 18px;
+  background: rgba(15, 13, 22, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dir-subtabs {
+  display: flex;
+  gap: 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  padding-bottom: 8px;
+}
+
+.dir-subtab {
+  flex: 1;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.035);
+  color: #c5bdd6;
+  border-radius: 10px;
+  padding: 7px 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.dir-subtab.on {
+  background: rgba(163, 230, 53, 0.16);
+  border-color: rgba(163, 230, 53, 0.55);
+  color: #f7fee7;
+}
+
+.dir-quick-prompts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dir-qprompt {
+  border: 1px solid rgba(232, 163, 23, 0.25);
+  background: rgba(232, 163, 23, 0.08);
+  color: #f3e8d2;
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.dir-qprompt:hover {
+  background: rgba(232, 163, 23, 0.2);
+}
+
+.dir-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dir-textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 68px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(8, 7, 13, 0.9);
+  color: #f8f6f1;
+  padding: 10px 12px;
+  font-size: 13px;
+  font-family: inherit;
+}
+
+.dir-textarea:focus {
+  outline: none;
+  border-color: #a3e635;
+}
+
+.dir-form-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dir-btn-primary {
+  border: 0;
+  border-radius: 10px;
+  padding: 9px 14px;
+  font-size: 12.5px;
+  font-weight: 800;
+  background: linear-gradient(135deg, #a3e635, #e8a317);
+  color: #10110a;
+  cursor: pointer;
+}
+
+.dir-btn-primary:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.dir-btn-ghost {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: #ece7f4;
+  border-radius: 9px;
+  padding: 7px 11px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dir-btn-ghost:hover {
+  border-color: rgba(232, 163, 23, 0.55);
+  background: rgba(232, 163, 23, 0.14);
+}
+
+.dir-runs-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 480px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.dir-run-card {
+  border-radius: 13px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.03);
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dir-run-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.dir-run-req {
+  font-weight: 700;
+  color: #f8f6f1;
+}
+
+.dir-step-card {
+  border-radius: 10px;
+  border: 1px solid rgba(163, 230, 53, 0.18);
+  background: rgba(9, 8, 15, 0.82);
+  padding: 9px 11px;
+}
+
+.dir-step-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #d9f99d;
+}
+
+.dir-step-body {
+  font-size: 12px;
+  line-height: 1.5;
+  color: #e4dff0;
+  white-space: pre-wrap;
+  max-height: 210px;
+  overflow-y: auto;
+}
+
+.dir-step-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.dir-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 9px;
+}
+
+.dir-field label {
+  font: 700 10px/1 ui-monospace, monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #a3e635;
+}
+
+.dir-field input,
+.dir-field textarea {
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(8, 7, 13, 0.9);
+  color: #f8f6f1;
+  padding: 8px 10px;
+  font-size: 12.5px;
+  font-family: inherit;
+}
+
+.dir-tpl-card {
+  border-radius: 11px;
+  border: 1px solid rgba(232, 163, 23, 0.24);
+  background: rgba(232, 163, 23, 0.06);
+  padding: 10px 11px;
+  margin-bottom: 8px;
+}
+
+.dir-tpl-card strong {
+  display: block;
+  font-size: 12.5px;
+  color: #fde68a;
+  margin-bottom: 4px;
+}
+
+.dir-tpl-card p {
+  margin: 0 0 6px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #ded9e8;
+  white-space: pre-wrap;
+}

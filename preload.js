@@ -371,5 +371,22 @@ contextBridge.exposeInMainWorld('ratelDesktop', {
 
   // Núcleo Jarvis — Comandos instantâneos de hardware, mídia e telemetria
   jarvisExecute: (action, params) => ipcRenderer.invoke('jarvis:execute', { action, params: params || {} }),
-  jarvisHardwareStatus: () => ipcRenderer.invoke('jarvis:hardware-status')
+  jarvisHardwareStatus: () => ipcRenderer.invoke('jarvis:hardware-status'),
+
+  // Diretor & Equipe IA (7 Setores · 12 Especialistas · 50 Habilidades · V3.1)
+  directorLoad: () => ipcRenderer.invoke('director:load'),
+  directorSaveProfile: (profile) => ipcRenderer.invoke('director:save-profile', profile),
+  directorSelectProfile: (profileId) => ipcRenderer.invoke('director:select-profile', profileId),
+  directorRun: (payload) => ipcRenderer.invoke('director:run', payload || {}),
+  directorStop: () => ipcRenderer.invoke('director:stop'),
+  directorApproveRun: (runId, status) => ipcRenderer.invoke('director:approve-run', { runId, status }),
+  directorPromoteTemplate: (payload) => ipcRenderer.invoke('director:promote-template', payload || {}),
+  directorDeleteTemplate: (templateId) => ipcRenderer.invoke('director:delete-template', templateId),
+  onDirectorProgress: (callback) => {
+    const listener = (_event, data) => {
+      if (typeof callback === 'function') callback(data);
+    };
+    ipcRenderer.on('director:progress', listener);
+    return () => ipcRenderer.removeListener('director:progress', listener);
+  }
 });

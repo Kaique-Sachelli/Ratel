@@ -9,12 +9,17 @@
   let companionRunning = false;
   let scanningUsb = false;
 
-  async function refreshUsbDevices() {
+  async function refreshUsbDevices({ manual = false } = {}) {
     if (!api?.usbBridgeListDevices || scanningUsb) return;
     scanningUsb = true;
+    const scanBtn = el('ctx-usb-scan-btn');
     const listEl = el('ctx-usb-devices-list');
     const badgeEl = el('ctx-usb-badge');
     const apkEl = el('ctx-usb-apk-status');
+    if (scanBtn) {
+      scanBtn.disabled = true;
+      scanBtn.textContent = '⏳ Escaneando USB…';
+    }
     try {
       const data = await api.usbBridgeListDevices();
       if (apkEl) {
@@ -23,6 +28,9 @@
       if (!data || !data.adbAvailable) {
         if (badgeEl) { badgeEl.textContent = 'ADB indisponível'; badgeEl.className = 'ctx-badge warn'; }
         if (listEl) listEl.innerHTML = `<div class="ctx-sub">${data?.adbError || 'ADB não encontrado no sistema.'}</div>`;
+        if (manual && typeof window.toast === 'function') {
+          window.toast(`⚠️ ADB indisponível: ${data?.adbError || 'não encontrado'}`);
+        }
         return;
       }
 
@@ -30,6 +38,13 @@
       if (badgeEl) {
         badgeEl.textContent = devs.length ? `${devs.length} celular(es) USB` : 'Nenhum no USB';
         badgeEl.className = devs.length ? 'ctx-badge' : 'ctx-badge prep';
+      }
+      if (manual && typeof window.toast === 'function') {
+        window.toast(
+          devs.length
+            ? `🔌 ${devs.length} celular(es) detectado(s) via USB!`
+            : 'Nenhum celular Android detectado no USB. Verifique o cabo e a Depuração USB.'
+        );
       }
 
       if (!listEl) return;
@@ -91,10 +106,13 @@
           aiBtn.className = d.assignedRole === 'ai' ? 'ctx-btn primary' : 'ctx-btn';
           aiBtn.textContent = '🧠 Usar como IA Auxiliar (USB)';
           aiBtn.onclick = async () => {
+            aiBtn.disabled = true;
+            aiBtn.textContent = 'Conectando…';
             const res = await api.usbBridgeBindRole(d.serial, 'ai');
             if (typeof window.toast === 'function') {
               window.toast(res?.ok ? `🧠 ${d.model} conectado via USB em ${res.usbEndpoint}!` : `Erro: ${res?.error}`);
             }
+            await refreshUsbDevices();
             refreshPanel();
           };
 
@@ -103,10 +121,13 @@
           monBtn.className = d.assignedRole === 'monitor' ? 'ctx-btn primary' : 'ctx-btn';
           monBtn.textContent = '📺 Usar como Monitor (USB)';
           monBtn.onclick = async () => {
+            monBtn.disabled = true;
+            monBtn.textContent = 'Abrindo Monitor…';
             const res = await api.usbBridgeBindRole(d.serial, 'monitor');
             if (typeof window.toast === 'function') {
               window.toast(res?.ok ? `📺 Monitor Ratel aberto em ${d.model} direto pelo cabo USB!` : `Erro: ${res?.error}`);
             }
+            await refreshUsbDevices();
             refreshPanel();
           };
 
@@ -119,6 +140,7 @@
             clrBtn.textContent = '✕ Desvincular';
             clrBtn.onclick = async () => {
               await api.usbBridgeBindRole(d.serial, 'none');
+              await refreshUsbDevices();
               refreshPanel();
             };
             acts.appendChild(clrBtn);
@@ -128,9 +150,17 @@
         card.append(head, sub, acts);
         listEl.appendChild(card);
       }
-    } catch (_) {
+    } catch (err) {
+      if (listEl) listEl.innerHTML = `<div class="ctx-sub">Erro ao escanear USB: ${err?.message || 'falha inesperada'}</div>`;
+      if (manual && typeof window.toast === 'function') {
+        window.toast(`Erro ao escanear USB: ${err?.message || 'falha inesperada'}`);
+      }
     } finally {
       scanningUsb = false;
+      if (scanBtn) {
+        scanBtn.disabled = false;
+        scanBtn.textContent = '🔄 Escanear Celulares USB';
+      }
     }
   }
 
@@ -371,7 +401,7 @@
       api?.contextOpenDir?.(proj);
     });
 
-    el('ctx-usb-scan-btn')?.addEventListener('click', () => refreshUsbDevices());
+    el('ctx-usb-scan-btn')?.addEventListener('click', () => refreshUsbDevices({ manual: true }));
 
     // Celulares Auxiliares na LAN
     const collectLanPatch = () => ({

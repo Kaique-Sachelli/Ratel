@@ -15,6 +15,7 @@ const { ResourceManager } = require('./resource-manager');
 const { LanWorkerManager } = require('./lan-worker-manager');
 const { UsbBridgeManager } = require('./usb-bridge');
 const { executeSystemAction, getHardwareTelemetry } = require('./jarvis-hardware');
+const { DirectorTeamStore } = require('./director-team');
 const {
   buildWeightedStage1Prompt,
   runThreeStageImagePipeline,
@@ -3173,6 +3174,140 @@ ipcMain.handle('jarvis:hardware-status', async () => {
     return await getHardwareTelemetry();
   } catch (err) {
     return { ok: false, message: err?.message || 'Erro ao consultar telemetria de hardware.' };
+  }
+});
+
+// Diretor & Equipe IA (7 Setores · 12 Especialistas · 50 Habilidades · V3.1)
+let directorTeamInstance = null;
+let activeDirectorAbort = null;
+function getDirectorTeamStore() {
+  if (!directorTeamInstance) {
+    directorTeamInstance = new DirectorTeamStore({
+      dataDir: app.getPath('userData'),
+      exportTemplateToObsidian: (tpl, profile) => {
+        try {
+          const vaultDir = memoryManager?.getVaultPath?.();
+          if (!vaultDir || !fs.existsSync(vaultDir)) return;
+          const dir = path.join(vaultDir, 'Templates Diretor');
+          fs.mkdirSync(dir, { recursive: true });
+          const safeName = String(tpl.title || tpl.id)
+            .replace(/[<>:"/\\|?*]+/g, '-')
+            .slice(0, 64)
+            .trim() || tpl.id;
+          const md = [
+            '---',
+            `empresa: "${profile?.name || 'Geral'}"`,
+            `setor: "${tpl.sectorName}"`,
+            `criado_em: "${tpl.createdAt}"`,
+            'tipo: template-vencedor-diretor',
+            '---',
+            '',
+            `# ⭐ ${tpl.title}`,
+            '',
+            tpl.content,
+            ''
+          ].join('\n');
+          fs.writeFileSync(path.join(dir, `${safeName}.md`), md, 'utf8');
+        } catch (_) {}
+      }
+    });
+  }
+  return directorTeamInstance;
+}
+
+ipcMain.handle('director:load', async () => getDirectorTeamStore().getSnapshot());
+ipcMain.handle('director:save-profile', async (_e, profile) => {
+  try {
+    return { ok: true, snapshot: getDirectorTeamStore().saveProfile(profile) };
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Erro ao salvar perfil da empresa.' };
+  }
+});
+ipcMain.handle('director:select-profile', async (_e, profileId) => ({
+  ok: true,
+  snapshot: getDirectorTeamStore().selectProfile(profileId)
+}));
+ipcMain.handle('director:approve-run', async (_e, { runId, status } = {}) => {
+  try {
+    return { ok: true, snapshot: getDirectorTeamStore().approveRun(runId, status) };
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Erro ao atualizar aprovação.' };
+  }
+});
+ipcMain.handle('director:promote-template', async (_e, payload) => {
+  try {
+    return { ok: true, ...getDirectorTeamStore().promoteToTemplate(payload) };
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Erro ao salvar template vencedor.' };
+  }
+});
+ipcMain.handle('director:delete-template', async (_e, templateId) => ({
+  ok: true,
+  snapshot: getDirectorTeamStore().deleteTemplate(templateId)
+}));
+ipcMain.handle('director:stop', async () => {
+  if (activeDirectorAbort) {
+    try { activeDirectorAbort.abort(); } catch (_) {}
+    activeDirectorAbort = null;
+  }
+  return { ok: true };
+});
+ipcMain.handle('director:run', async (event, payload = {}) => {
+  if (activeDirectorAbort) {
+    return { ok: false, error: 'O Diretor já está executando uma rodada. Aguarde ou clique em Parar.' };
+  }
+  const ctrl = new AbortController();
+  activeDirectorAbort = ctrl;
+  const host = llamaEngine.isAvailable()
+    ? llamaEngine.getBridgeHost()
+    : (payload.ollamaHost || DEFAULT_HOST);
+  const model = String(payload.model || 'qwen3.5:4b').trim() || 'qwen3.5:4b';
+
+  const sendProgress = (data) => {
+    if (!event.sender.isDestroyed()) {
+      event.sender.send('director:progress', data);
+    }
+  };
+
+  try {
+    const res = await getDirectorTeamStore().runRequest({
+      request: payload.request,
+      forcedSpecialistId: payload.forcedSpecialistId || '',
+      forcedSectorId: payload.forcedSectorId || '',
+      onProgress: sendProgress,
+      llmCall: async ({ systemPrompt, userPrompt }) => {
+        const r = await fetch(`${host}/api/chat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: ctrl.signal,
+          body: JSON.stringify({
+            model,
+            stream: false,
+            think: false,
+            messages: [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: userPrompt }
+            ],
+            options: { temperature: 0.55, num_ctx: 4096, num_predict: 720 }
+          })
+        });
+        if (!r.ok) throw new Error(`IA local respondeu HTTP ${r.status}`);
+        const json = await r.json();
+        return json?.message?.content || json?.response || '';
+      }
+    });
+    return res;
+  } catch (err) {
+    const aborted = err && err.name === 'AbortError';
+    sendProgress({
+      phase: aborted ? 'aborted' : 'error',
+      activeSectorId: null,
+      activeSpecialistId: null,
+      label: aborted ? '⏹ Rodada interrompida pelo usuário.' : `Erro: ${err?.message || 'falha na IA local'}`
+    });
+    return { ok: false, aborted, error: aborted ? 'Rodada interrompida.' : (err?.message || 'Erro ao executar equipe.') };
+  } finally {
+    if (activeDirectorAbort === ctrl) activeDirectorAbort = null;
   }
 });
 const desktopNotifier = createDesktopNotifier({

@@ -20,6 +20,7 @@
   <link rel="stylesheet" href="cyber-lab.css">
   <link rel="stylesheet" href="context-manager.css">
   <link rel="stylesheet" href="jarvis-hud.css">
+  <link rel="stylesheet" href="director-team.css">
   <script>
     (function () {
       try {
@@ -30,13 +31,13 @@
     })();
   </script>
 </head>
-<body data-ratel2="true">
+<body data-ratel2="true" data-version="V3.1">
   <div id="r2-preloader" class="r2-preloader" aria-hidden="true">
     <canvas class="r2-preloader-canvas" id="r2-preloader-canvas"></canvas>
     <div class="r2-preloader-logo" id="r2-preloader-logo">
       <svg width="64" height="64" viewBox="40 40 240 240" aria-hidden="true"><rect x="41" y="41" width="238" height="238" rx="51" fill="var(--logo-bg, #E8A317)" stroke="var(--logo-edge, #E8A317)" stroke-width="2"/><circle cx="110" cy="118" r="13" fill="var(--logo-face, #14110F)"/><circle cx="210" cy="118" r="13" fill="var(--logo-face, #14110F)"/><ellipse cx="160" cy="168" rx="62" ry="58" fill="var(--logo-face, #14110F)"/><path d="M98 162 Q98 102 160 100 Q222 102 222 162 Q192 138 160 140 Q128 138 98 162 Z" fill="var(--logo-coat, #E8E6E1)"/><g class="eyes"><circle cx="138" cy="176" r="5" fill="var(--logo-eyes, #E8A317)"/><circle cx="182" cy="176" r="5" fill="var(--logo-eyes, #E8A317)"/></g><ellipse cx="160" cy="205" rx="11" ry="7" fill="var(--logo-coat, #E8E6E1)"/></svg>
     </div>
-    <div class="r2-preloader-title" id="r2-preloader-title">RATEL 2.0 · NEURAL ENGINE</div>
+    <div class="r2-preloader-title" id="r2-preloader-title">RATEL V3.1 · NEURAL ENGINE</div>
     <div class="r2-preloader-bar" id="r2-preloader-bar"><i></i></div>
     <div class="r2-preloader-sub" id="r2-preloader-sub">Inicializando motor local…</div>
   </div>
@@ -250,6 +251,7 @@
         <div class="as-mode-tabs" role="tablist" aria-label="Variações do Agente">
           <button type="button" class="as-mode-tab on" id="as-tab-mission" data-studio-mode="mission" role="tab" aria-selected="true">◈ Missão Geral (Web &amp; Freelas)</button>
           <button type="button" class="as-mode-tab" id="as-tab-maps" data-studio-mode="maps" role="tab" aria-selected="false">📍 Prospector Google Maps (Clientes)</button>
+          <button type="button" class="as-mode-tab" id="as-tab-director" data-studio-mode="director" role="tab" aria-selected="false">🏛️ Diretor &amp; Equipe IA (3D)</button>
         </div>
         <button class="ghost as-top-control" id="as-top-control" type="button" data-studio="pause" disabled>Pausar</button>
         <button class="ghost" type="button" data-studio="close">Voltar ao chat</button>
@@ -421,6 +423,100 @@
                 </div>
               </div>
             </section>
+          </div>
+
+          <!-- VARIAÇÃO 3: DIRETOR & EQUIPE IA (RODA 3D · 7 SETORES · 12 ESPECIALISTAS · 50 HABILIDADES) -->
+          <div id="as-view-director" hidden>
+            <div class="dir-shell">
+              <div class="dir-topbar">
+                <div class="dir-topbar-left">
+                  <span class="as-eyebrow">EQUIPE IA CIRCULAR · RATEL V3.1</span>
+                  <h2>🏛️ Diretor &amp; 12 Especialistas (50 Habilidades)</h2>
+                  <p>Marketing e vendas em círculo: você fala só com o Diretor, acompanha a roda 3D atuando em tempo real e mantém a palavra final.</p>
+                </div>
+                <div class="dir-topbar-controls">
+                  <span class="dir-pill-stat">7 SETORES · 12 ESPECIALISTAS · 50 HABILIDADES</span>
+                  <select id="dir-profile-select" class="dir-select" aria-label="Empresa ativa"></select>
+                  <button type="button" class="dir-btn-ghost" id="dir-new-profile-btn">+ Nova Empresa</button>
+                </div>
+              </div>
+
+              <div class="dir-main-grid">
+                <!-- ESQUERDA: RODA 3D INTERATIVA + INSPECTOR EXPLICADOR -->
+                <div class="dir-stage-card">
+                  <div class="dir-stage-head">
+                    <span class="dir-live-badge" id="dir-live-badge"><i class="dir-live-dot"></i><span id="dir-live-text">Roda 3D pronta · clique em qualquer área para explorar</span></span>
+                    <div class="dir-cam-bar" role="group" aria-label="Controles de câmera 3D">
+                      <button type="button" class="dir-cam-btn on" data-dir-cam="perspectiva">Perspectiva</button>
+                      <button type="button" class="dir-cam-btn" data-dir-cam="topo">Topo</button>
+                      <button type="button" class="dir-cam-btn" data-dir-cam="baixa">Baixa</button>
+                      <button type="button" class="dir-cam-btn" data-dir-cam="diretor">Diretor</button>
+                      <button type="button" class="dir-cam-btn" id="dir-zoom-out" title="Afastar zoom">−</button>
+                      <button type="button" class="dir-cam-btn" id="dir-zoom-in" title="Aproximar zoom">+</button>
+                    </div>
+                  </div>
+
+                  <div class="dir-wheel-wrap">
+                    <canvas id="dir-wheel-canvas" class="dir-wheel-canvas"></canvas>
+                    <span class="dir-wheel-hint">Arraste para girar 360° · Scroll para Zoom · Clique no Diretor, Setor ou Especialista</span>
+                  </div>
+
+                  <div class="dir-sector-strip" id="dir-sector-strip"></div>
+                  <div class="dir-inspector" id="dir-inspector"></div>
+                </div>
+
+                <!-- DIREITA: CHAT ÚNICO COM O DIRETOR + NÚCLEO DA EMPRESA + TEMPLATES VENCEDORES -->
+                <div class="dir-panel-card">
+                  <div class="dir-subtabs" role="tablist">
+                    <button type="button" class="dir-subtab on" data-dir-subtab="chat">👑 Chat Diretor</button>
+                    <button type="button" class="dir-subtab" data-dir-subtab="core">⚙️ Núcleo (Voz/Oferta)</button>
+                    <button type="button" class="dir-subtab" data-dir-subtab="templates">⭐ Modelos (<span id="dir-tpl-count">0</span>)</button>
+                  </div>
+
+                  <div id="dir-pane-chat">
+                    <div class="dir-quick-prompts" style="margin-bottom:8px">
+                      <button type="button" class="dir-qprompt" data-dir-qprompt="Estude concorrentes de agências de sites/IA e crie 3 ganchos + 1 anúncio para a Prifma Core">🕵️ Espião + Copy</button>
+                      <button type="button" class="dir-qprompt" data-dir-qprompt="Monte um carrossel de 4 páginas e roteiro de Reels para atrair empresas sem site">🗂️ Carrossel + Reels</button>
+                      <button type="button" class="dir-qprompt" data-dir-qprompt="Crie abordagem de WhatsApp para leads do Google Maps e uma proposta comercial enxuta">💼 Leads + Proposta</button>
+                      <button type="button" class="dir-qprompt" data-dir-qprompt="Analise onde nossa operação trava e sugira quais métricas acompanhar essa semana">📊 Gargalos &amp; Números</button>
+                    </div>
+
+                    <div id="dir-forced-pill" class="dir-pill-stat" style="display:inline-block;margin-bottom:8px" hidden></div>
+
+                    <form id="dir-form" class="dir-form">
+                      <textarea id="dir-input" class="dir-textarea" placeholder="Fale só com o Diretor: diga o objetivo e ele aciona os especialistas certos na roda 3D…"></textarea>
+                      <div class="dir-form-actions">
+                        <small style="color:#a9a1b8;font-size:11px">Aprovação final sempre sua</small>
+                        <div style="display:flex;gap:6px">
+                          <button type="button" class="dir-btn-ghost" id="dir-stop-btn" hidden>⏹ Parar</button>
+                          <button type="submit" class="dir-btn-primary" id="dir-send-btn">👑 Acionar Diretor</button>
+                        </div>
+                      </div>
+                    </form>
+
+                    <div id="dir-runs-feed" class="dir-runs-feed" style="margin-top:10px"></div>
+                  </div>
+
+                  <div id="dir-pane-core" hidden>
+                    <form id="dir-core-form">
+                      <input type="hidden" id="dir-core-id">
+                      <div class="dir-field"><label>Nome da Empresa</label><input type="text" id="dir-core-name" required placeholder="Ex.: Prifma Core"></div>
+                      <div class="dir-field"><label>Site / Referência</label><input type="text" id="dir-core-site" placeholder="https://www.prifmacore.com/"></div>
+                      <div class="dir-field"><label>Voz (Tom de comunicação)</label><textarea id="dir-core-voz" rows="2"></textarea></div>
+                      <div class="dir-field"><label>Regras (Limites e aprovação)</label><textarea id="dir-core-regras" rows="2"></textarea></div>
+                      <div class="dir-field"><label>Oferta (Serviços e diferenciais)</label><textarea id="dir-core-oferta" rows="2"></textarea></div>
+                      <div class="dir-field"><label>Time / Estrutura</label><textarea id="dir-core-time" rows="2"></textarea></div>
+                      <button type="submit" class="dir-btn-primary" style="width:100%">💾 Salvar Núcleo da Empresa</button>
+                    </form>
+                  </div>
+
+                  <div id="dir-pane-templates" hidden>
+                    <p style="margin:0 0 10px;font-size:12px;color:#b8b0c8">Tudo o que vendeu ou funcionou bem entra aqui como <strong>Template Vencedor</strong> e volta automaticamente para o setor <strong>🧭 Pesquisa</strong> (e para o seu cofre Obsidian).</p>
+                    <div id="dir-templates-list"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
         <section class="as-chat" aria-label="Chat e atividade do agente"><div class="as-chat-heading"><div><span class="as-eyebrow">CANAL DIRETO</span><h2>Converse com o agente</h2></div><span class="as-chat-indicator" aria-hidden="true"></span></div><div class="as-chat-tabs" role="group" aria-label="Filtrar canal"><button type="button" class="on" data-studio-filter="all" aria-pressed="true">Tudo</button><button type="button" data-studio-filter="chat" aria-pressed="false">Conversa</button><button type="button" data-studio-filter="log" aria-pressed="false">Atividade</button></div><div class="as-feed" id="as-feed" role="log" aria-label="Conversa e atividade" aria-live="polite"><div class="as-chat-welcome"><span aria-hidden="true">◈</span><strong>Vamos construir seu próximo passo.</strong><p>Defina uma missão. Aqui você acompanha as consultas, recebe análises e conversa com o agente.</p></div></div><div class="as-stream" id="as-stream" hidden aria-label="Resposta em andamento"></div><div class="as-live-feedback" id="as-live-feedback" role="status" aria-live="polite" hidden><span class="as-dots" aria-hidden="true"><i></i><i></i><i></i></span><div><strong id="as-live-feedback-label">Preparando resposta…</strong><small id="as-live-feedback-time">0 s</small></div><button type="button" data-studio="pause" title="Interromper a tarefa">Parar</button></div><div class="as-quick-actions"><button type="button" data-studio="proposal">Rascunhar proposta</button><button type="button" data-studio="product">Planejar produto</button></div><form class="as-chat-form" id="as-chat-form"><textarea id="as-chat-input" rows="2" maxlength="2500" placeholder="Pergunte, ajuste a direção ou peça um rascunho…" aria-label="Mensagem para o agente"></textarea><button type="button" class="ib mic-btn as-mic-btn" id="as-mic-btn" data-studio="mic" aria-label="Falar com o agente pelo microfone" title="Falar com o agente pelo microfone"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4M8 21h8"/></svg></button><button type="submit" class="as-primary" id="as-chat-send" aria-label="Enviar mensagem ao agente" disabled>↑</button></form><p class="as-chat-note" id="as-chat-note">Conversar pausa a busca. Você escolhe quando retomar.</p></section>
@@ -1946,6 +2042,9 @@
   <script src="app.js"></script>
   <script src="memory-ui.js"></script>
   <script src="agent-studio-ui.js"></script>
+  <script src="director-team.js"></script>
+  <script src="director-wheel-3d.js"></script>
+  <script src="director-team-ui.js"></script>
   <script src="productivity-ui.js"></script>
   <script src="app-builder.js"></script>
   <script src="media-director-chat.js"></script>

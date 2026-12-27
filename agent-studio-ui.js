@@ -340,14 +340,20 @@
   };
 
   function switchStudioMode(mode = 'mission') {
-    studioMode = mode === 'maps' ? 'maps' : 'mission';
+    studioMode = mode === 'maps' ? 'maps' : mode === 'director' ? 'director' : 'mission';
     const viewMission = el('as-view-mission');
     const viewMaps = el('as-view-maps');
+    const viewDirector = el('as-view-director');
     const tabMission = el('as-tab-mission');
     const tabMaps = el('as-tab-maps');
+    const tabDirector = el('as-tab-director');
+    const layout = document.querySelector('#agent-studio .as-layout');
 
     if (viewMission) viewMission.hidden = studioMode !== 'mission';
     if (viewMaps) viewMaps.hidden = studioMode !== 'maps';
+    if (viewDirector) viewDirector.hidden = studioMode !== 'director';
+    if (layout) layout.classList.toggle('director-full', studioMode === 'director');
+
     if (tabMission) {
       tabMission.classList.toggle('on', studioMode === 'mission');
       tabMission.setAttribute('aria-selected', String(studioMode === 'mission'));
@@ -356,9 +362,16 @@
       tabMaps.classList.toggle('on', studioMode === 'maps');
       tabMaps.setAttribute('aria-selected', String(studioMode === 'maps'));
     }
+    if (tabDirector) {
+      tabDirector.classList.toggle('on', studioMode === 'director');
+      tabDirector.setAttribute('aria-selected', String(studioMode === 'director'));
+    }
 
     if (studioMode === 'maps' && !mpLoaded) {
       loadMapsProspector();
+    }
+    if (studioMode === 'director' && window.RatelDirectorUI?.open) {
+      window.RatelDirectorUI.open();
     }
   }
 
